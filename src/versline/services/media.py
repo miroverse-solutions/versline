@@ -85,14 +85,19 @@ def clip_audio(src, start: float, end: float, dest, bitrate: str = '64k'):
     return dest
 
 
-_CHUNKABLE_EXTS =(".mp3", ".m4a", ".wav", ".ogg", ".opus", ".aac", ".flac", ".wma", ".m4b")
+_CHUNKABLE_EXTS = (".mp3", ".m4a", ".wav", ".aac", ".flac", ".wma", ".m4b")
+# Providers don't accept Ogg audio as is, so these are converted to mp3 before splitting
+_OGG_EXTS = (".ogg", ".oga", ".opus")
 
 
 def usable_cached_chunks(paths) -> list[str]:
-    """Return cached chunk paths only if all are non-empty; otherwise delete them so they get re-split."""
+    """Return cached chunk paths only if all are usable; otherwise delete them so they get re-split.
+
+    Empty files and Ogg chunks (left by versions that didn't convert Ogg first) are not usable.
+    """
     paths = [str(p) for p in paths]
-    if paths and any(os.path.getsize(p) == 0 for p in paths):
-        logger.warning("Cached audio chunks include empty (0-byte) files; re-splitting.")
+    if any(os.path.getsize(p) == 0 or p.lower().endswith(_OGG_EXTS) for p in paths):
+        logger.warning("Cached audio chunks are empty or in Ogg format; re-splitting.")
         for p in paths:
             try:
                 os.remove(p)
@@ -107,6 +112,7 @@ def split_audio_with_ffmpeg(file_path: str, chunk_length_sec: int, chunk_overlap
     
     Chunks are written in the same container format as the source file
     to avoid codec/container mismatches (e.g., AAC-in-M4A copied into .mp3).
+    Video, Ogg/Opus and unknown formats are first converted to mp3.
     """
     ffmpeg_path = resolve_ffmpeg()
     
@@ -115,7 +121,7 @@ def split_audio_with_ffmpeg(file_path: str, chunk_length_sec: int, chunk_overlap
 
     logger.info(f"Processing and splitting file '{os.path.basename(file_path)}'...")
 
-    # Video/unknown containers can't be chunk-copied: extract the audio track as mp3 first
+    # Video, Ogg/Opus and unknown formats can't be sent as chunk copies: convert the audio to mp3 first
     if os.path.splitext(file_path)[1].lower() not in _CHUNKABLE_EXTS:
         extracted = os.path.join(temp_dir, "source_audio.mp3")
         if not (os.path.exists(extracted) and os.path.getsize(extracted) > 0):

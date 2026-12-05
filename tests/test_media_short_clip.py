@@ -33,6 +33,23 @@ class TestShortClip(unittest.TestCase):
             self.assertGreater(Path(c).stat().st_size, 0)
             self.assertGreater(media.get_audio_duration(c), 0)
 
+    def test_ogg_and_opus_inputs_are_converted_to_mp3(self):
+        for ext in ("ogg", "oga", "opus"):
+            tmp = Path(tempfile.mkdtemp())
+            src = tmp / f"voice.{ext}"
+            subprocess.run(["ffmpeg", "-f", "lavfi", "-i", "sine=duration=5", "-c:a", "libopus", "-y", str(src)],
+                           capture_output=True, check=True)
+            chunks = media.split_audio_with_ffmpeg(str(src), 900, 180, str(tmp / "chunks"))
+            self.assertEqual([Path(c).suffix for c in chunks], [".mp3"], ext)
+            self.assertGreater(media.get_audio_duration(chunks[0]), 0)
+
+    def test_cached_ogg_chunks_are_discarded(self):
+        tmp = Path(tempfile.mkdtemp())
+        stale = tmp / "chunk_000.ogg"
+        stale.write_bytes(b"OggS")
+        self.assertEqual(media.usable_cached_chunks([stale]), [])
+        self.assertFalse(stale.exists())
+
     def test_empty_cached_chunks_are_discarded(self):
         tmp = Path(tempfile.mkdtemp())
         empty = tmp / "chunk_000.mp3"
