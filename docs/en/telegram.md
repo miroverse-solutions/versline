@@ -279,6 +279,46 @@ Then run **Telegram: answer my requests** in Obsidian (bridge tool `telegram.req
 * A request that fails is retried on the next two runs; the reply says so.
 * The same is available for a file in the vault: **Find a passage with Versline…** and **Taqrir with Versline** in the file menu (bridge tools `audio.find` and `audio.taqrir`).
 
+## Notes inbox: messages to notes, with a review (`telegram notes`)
+
+Use a chat — Saved Messages, or a private group or channel — as an inbox for your notes: send pages of a book (photos or one-page PDFs), files, links, forwarded posts, voice notes and your own comments, without having to reply to anything. Then run **Telegram: messages to notes** in Obsidian (bridge tools `telegram.notes` and `telegram.notes_write`), or the CLI:
+
+```sh
+versline telegram notes me -o ~/Vault/Telegram/Notes            # read, review the proposal in the terminal, write
+versline telegram notes "صندوق نکته‌ها" -o ~/Vault/Notes --dry-run   # only show the proposal
+```
+
+1. **Read.** The new messages since the last run (the first run looks back 3 days, `--lookback-days`). The text of every file is read: PDFs and Office files page by page (scans with OCR), photos and image files with the multimodal model, voice and video notes transcribed. Audio and video files are only named in the note — a talk belongs in *Requests* above. OCR pages are cached in `.versline-ocr.json`, so nothing is paid for twice.
+2. **Propose.** The model decides which messages belong in one note — e.g. five pages of a book plus the comment that sums them up make one note, while a thought that stands on its own gets its own note with a link to the passage. Explicit signs left in Telegram always win over the model:
+
+   | In Telegram | Effect |
+   | --- | --- |
+   | an album | stays in one note |
+   | a reply | joins the message it replies to; if that message is already in a written note, it is **added to that note** |
+   | a message starting with `+` or «ادامه» | joins the message before it |
+   | a message that is only `---`, `—`, `***` or `/` | ends a run of messages; never a note itself |
+   | `#جدا` in a message | that message (with its album and replies) gets a note of its own |
+   | other `#hashtags` | become tags |
+
+   The model may also add messages to one of the last 20 notes written from the chat when they clearly continue it. If it fails, messages less than 30 minutes apart are put together.
+3. **Review.** In Obsidian a window shows one card per proposed note: retitle it, add tags, click a message to read its text, move a message to another note, a new note or *ignored*, split a note before any message (✂), merge it with the note above or below, switch a message between *source* and *my note*, or add the whole card to an existing note. *Later* keeps the draft (`.versline-notes-draft.json`): the next run reopens it, with newer messages added, instead of reading again. In the CLI the proposal is printed as a table and you confirm it (`--yes` skips the question).
+4. **Write.** One note per card in the output folder, or a dated `## افزوده …` section at the end of an existing note. Your own words (comments, voice notes) come first, verbatim; the source material follows under a heading per file or forwarded post (`## <book file name>`). Nothing is rewritten by the model — it only chooses grouping, titles, tags and links. Frontmatter: `type: telegram-note`, `chat`, `message_ids`, `url` (channels and supergroups), `date`, `date_shamsi`, `sources`, `forwarded_from`, `tags`, `created`. Files themselves are not kept in the vault.
+
+The output folder also keeps `.versline-notes.json`: where reading stopped and which message went into which note. Options:
+
+| Option | Meaning |
+| --- | --- |
+| `-o`, `--output` | Folder for the notes (required) |
+| `--lookback-days`, `--limit` | First-run window; at most N new messages |
+| `--max-size`, `--max-ocr-pages` | Skip files over N MB (default 50); at most N scanned pages per file read with OCR (default 60) |
+| `--dry-run` | Show the proposal and stop; the draft stays open |
+| `--yes` | Write without asking |
+| `--reread` | Discard the open draft and read its messages again |
+| `--discard` | Mark the open draft's messages as handled without writing anything |
+| `--reply` | Reply to the first message of each note in Telegram with `🤖 → <note>` |
+
+The LLM overrides (`--model`, `--provider`, `--api-key`, `--api-endpoint`, `--proxy`, `--telegram-proxy`, `--extra-body`) work as in `archive`. Photos and scans need a multimodal model.
+
 ## Lists: `contacts`, `chats`, `members`
 
 ```sh

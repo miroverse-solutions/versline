@@ -828,3 +828,92 @@ def _print_taqrir_plan(result) -> None:
     console.print(table)
     if kinds:
         console.print("Media: " + ", ".join(f"{k} ×{v}" for k, v in sorted(kinds.items())))
+
+
+@app.command("notes", context_settings=INTERSPERSED)
+def notes(
+    chat: str = typer.Argument(..., help="The notes chat: 'me' (Saved Messages), @name, its exact title, a t.me link or a numeric id"),
+    output: Path = typer.Option(..., "--output", "-o", help="Folder the notes are written to (also keeps the draft and the chat's state)"),
+    lookback_days: int = typer.Option(3, "--lookback-days", help="First run: read messages from this many days back; later runs continue from the last message handled"),
+    limit: Optional[int] = typer.Option(None, "--limit", help="Read at most N new messages"),
+    max_size: float = typer.Option(50, "--max-size", help="Don't read files larger than this many MB"),
+    max_ocr_pages: int = typer.Option(60, "--max-ocr-pages", help="Read at most this many scanned pages of a file with OCR"),
+    yes: bool = typer.Option(False, "--yes", "-y", help="Write the proposed notes without asking"),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Show the proposed notes and stop; the draft stays open for the next run"),
+    reread: bool = typer.Option(False, "--reread", help="Discard the open draft and read its messages again"),
+    discard: bool = typer.Option(False, "--discard", help="Mark the open draft's messages as handled without writing any note"),
+    reply: bool = typer.Option(False, "--reply", help="Reply to the first message of each note in Telegram with the note's name"),
+    model: Optional[str] = typer.Option(None, help="LLM Model to use (overrides config)"),
+    provider: Optional[str] = typer.Option(None, help="LLM Provider (Google, OpenAI, OpenRouter, AvalAI, OpenAICompatible)"),
+    api_key: Optional[str] = typer.Option(None, help="API Key for the provider"),
+    api_endpoint: Optional[str] = typer.Option(None, help="Custom API Endpoint"),
+    proxy: Optional[str] = typer.Option(None, help="Proxy URL for the LLM provider"),
+    telegram_proxy: Optional[str] = typer.Option(None, "--telegram-proxy", help="Proxy URL for Telegram (defaults to VERSLINE_TELEGRAM_PROXY, then --proxy)"),
+    extra_body: Optional[str] = typer.Option(None, "--extra-body", help=EXTRA_BODY_HELP),
+):
+    """Turn a chat used as a notes inbox into Obsidian notes: the model proposes which messages make one note, you confirm."""
+    from versline.services.channel_archive.llm import TextLLM
+    from versline.services.telegram_notes import NotesInbox, NotesOptions
+    from versline.services.transcription import AudioTranscriber
+
+    _apply_llm_overrides(model, provider, api_key, api_endpoint, proxy, extra_body)
+    _require_llm()
+    options = NotesOptions(output_dir=output, temp_dir=Path(settings.temp_directory) / "telegram-notes",
+                           lookback_days=lookback_days, limit=limit, max_size_mb=max_size,
+                           max_ocr_pages=max_ocr_pages, reread=reread)
+    source = _make_source(telegram_proxy)
+    transcriber = AudioTranscriber()
+    try:
+        inbox = NotesInbox(source, TextLLM(transcriber.tracker), transcriber, options)
+        with Progress(SpinnerColumn(), TextColumn("[progress.description]{task.description}"),
+                      redirect_stdout=True, redirect_stderr=True) as progress:
+            task = progress.add_task("[green]Reading chat...", total=None)
+            inbox.progress = lambda message: progress.update(task, description=f"[green]{message}")
+            draft = inbox.propose(chat)
+        if not draft["messages"]:
+            console.print("[yellow]No new messages.[/yellow]")
+            return
+        if discard:
+            inbox.write(draft["id"], {"notes": []})
+            console.print(f"Discarded: {len(draft['messages'])} messages marked as handled.")
+            return
+        _print_notes_plan(draft)
+        if dry_run or not (yes or typer.confirm("Write these notes?", default=True)):
+            console.print("The draft stays open; run the command again to write it, or use Versobs to edit it.")
+            return
+        result = inbox.write(draft["id"], draft["plan"], reply=reply)
+    except KeyboardInterrupt:
+        console.print("[yellow]Interrupted. Pages already read are cached; run the same command again.[/yellow]")
+        raise typer.Exit(code=130)
+    except Exception as exc:
+        logger.error(f"Notes failed: {exc}")
+        raise typer.Exit(code=1)
+    finally:
+        source.close()
+    for path in result.outputs:
+        console.print(f"  {path}", soft_wrap=True)
+    console.print(f"[green]{result.written} notes written, {result.appended} added to existing notes, "
+                  f"{result.ignored} messages ignored.[/green]")
+    for warning in result.warnings:
+        console.print(f"[yellow]  {warning}[/yellow]")
+    from versline.services.pricing import print_cost_report
+
+    print_cost_report(transcriber.tracker, api_key=settings.llm.api_key)
+
+
+def _print_notes_plan(draft: dict) -> None:
+    by_id = {m["id"]: m for m in draft["messages"]}
+    table = Table(title=f"{draft['chat_title']}: {len(draft['plan']['notes'])} notes from {len(by_id)} messages")
+    for column in ("#", "Title", "Messages", "Into"):
+        table.add_column(column)
+    for number, note in enumerate(draft["plan"]["notes"], 1):
+        lines = []
+        for mid in note["message_ids"]:
+            rec = by_id[mid]
+            what = rec.get("file_name") or " ".join((rec["text"] or "").split())[:50] or rec["kind"]
+            role = "" if note["roles"].get(str(mid)) == "comment" else " (source)"
+            lines.append(f"{mid} {rec['kind']}: {what}{role}")
+        table.add_row(str(number), note["title"], "\n".join(lines), note.get("append_to") or "new note")
+    console.print(table)
+    if draft["plan"]["ignored"]:
+        console.print("Ignored: " + ", ".join(str(i) for i in draft["plan"]["ignored"]))

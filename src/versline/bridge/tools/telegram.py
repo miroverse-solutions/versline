@@ -1,4 +1,4 @@
-"""Telegram: login state, chats, channel archive, discussion taqrir, pack, requests answered from a chat."""
+"""Telegram: login state, chats, channel archive, discussion taqrir, pack, requests answered from a chat, notes inbox."""
 from pathlib import Path
 from typing import List, Literal, Optional
 
@@ -388,3 +388,114 @@ def requests(p: RequestsParams, ctx):
         "warnings": summary.warnings,
         "output_dir": str(out),
     }
+
+
+class NotesParams(Params):
+    chat: str = F("me", en="Notes chat", fa="گفتگوی نکته‌ها",
+                  help_en="Where you send pages, files and your notes: 'me' (Saved Messages), @name, a link or a numeric id.",
+                  help_fa="جایی که صفحه‌ها، فایل‌ها و نکته‌هایتان را می‌فرستید: me (پیام‌های ذخیره‌شده)، ‎@name‎، لینک یا شناسه‌ی عددی.")
+    output: str = F(..., en="Vault folder", fa="پوشه در والت", widget="output-folder")
+    lookback_days: int = F(3, en="First run: look back (days)", fa="اجرای اول: چند روز قبل", ge=1, advanced=True,
+                           help_en="Later runs continue from the last message handled.",
+                           help_fa="اجراهای بعدی از آخرین پیام پردازش‌شده ادامه می‌دهند.")
+    limit: Optional[int] = F(None, en="Max messages to read", fa="حداکثر پیام برای خواندن", ge=1, advanced=True)
+    max_size: Optional[float] = F(50, en="Skip files larger than (MB)", fa="رد کردن فایل‌های بزرگ‌تر از (مگابایت)",
+                                  gt=0, advanced=True)
+    max_ocr_pages: int = F(60, en="Max pages read with OCR per file", fa="حداکثر صفحه‌ی OCR برای هر فایل", ge=1,
+                           advanced=True)
+    reread: bool = F(False, en="Read the open draft again", fa="خواندن دوباره‌ی پیش‌نویس باز", advanced=True,
+                     help_en="Discard the draft waiting for review and read its messages again.",
+                     help_fa="پیش‌نویسی که منتظر بازبینی است کنار گذاشته و پیام‌هایش دوباره خوانده شود.")
+    telegram_proxy: Optional[str] = _proxy_field()
+
+
+@tool("telegram.notes", category="telegram", params=NotesParams, interactive=True,
+      title=tr("Telegram messages to notes", "نکته‌های تلگرام به یادداشت"),
+      description=tr("Read the new messages of a notes chat (pages, files, photos, voice notes and your comments) and "
+                     "propose which ones make one note. Nothing is written until the proposal is confirmed.",
+                     "پیام‌های تازه‌ی گفتگوی نکته‌ها (صفحه، فایل، عکس، ویس و یادداشت‌های شما) را می‌خواند و پیشنهاد "
+                     "می‌دهد کدام پیام‌ها با هم یک یادداشت شوند. تا پیشنهاد تأیید نشود چیزی نوشته نمی‌شود."))
+def notes(p: NotesParams, ctx):
+    from versline.config import settings
+    from versline.services.channel_archive.llm import TextLLM
+    from versline.services.channel_archive.sources.telegram import TelegramSource
+    from versline.services.pricing import cost_summary
+    from versline.services.telegram_notes import NotesInbox, NotesOptions, draft_view
+    from versline.services.transcription import AudioTranscriber
+
+    out = Path(p.output).expanduser()
+    transcriber = AudioTranscriber()
+
+    def progress(message: str) -> None:
+        ctx.check_cancel()
+        ctx.progress(None, None, message)
+
+    options = NotesOptions(output_dir=out, temp_dir=Path(settings.temp_directory) / "telegram-notes",
+                           lookback_days=p.lookback_days, limit=p.limit, max_size_mb=p.max_size,
+                           max_ocr_pages=p.max_ocr_pages, reread=p.reread)
+    with interactive(ctx):
+        try:
+            source = TelegramSource(proxy=p.telegram_proxy)
+        except RuntimeError as exc:
+            raise ValueError(str(exc)) from exc
+        try:
+            inbox = NotesInbox(source, TextLLM(transcriber.tracker), transcriber, options, progress)
+            draft = inbox.propose(p.chat)
+            recent = inbox.recent(draft["chat_id"])
+        finally:
+            source.close()
+    if transcriber.tracker.total_input_tokens or transcriber.tracker.total_output_tokens:
+        ctx.cost(cost_summary(transcriber.tracker, api_key=settings.llm.api_key))
+    return {"draft": draft_view(draft, recent) if draft["messages"] else None, "output_dir": str(out)}
+
+
+class NotesWriteParams(Params):
+    output: str = F(..., en="Vault folder", fa="پوشه در والت", widget="output-folder")
+    draft_id: str = F(..., en="Draft", fa="پیش‌نویس")
+    plan: str = F(..., en="Plan (JSON)", fa="برنامه (JSON)", widget="textarea",
+                  help_en='{"notes": [{"key", "title", "message_ids", "roles", "append_to", "related", "tags"}]}; '
+                          "messages in no note are ignored.",
+                  help_fa="پیام‌هایی که در هیچ یادداشتی نیستند نادیده گرفته می‌شوند.")
+    reply: bool = F(False, en="Reply in Telegram", fa="پاسخ در تلگرام",
+                    help_en="Reply to the first message of each note with the note's name.",
+                    help_fa="روی اولین پیام هر یادداشت، نام یادداشت به‌صورت پاسخ فرستاده شود.")
+    telegram_proxy: Optional[str] = _proxy_field()
+
+
+@tool("telegram.notes_write", category="telegram", params=NotesWriteParams, needs_llm=False, interactive=True,
+      hidden=True, title=tr("Write the notes", "نوشتن یادداشت‌ها"),
+      description=tr("Write the notes of a reviewed draft from telegram.notes.",
+                     "یادداشت‌های پیش‌نویس بازبینی‌شده‌ی telegram.notes را می‌نویسد."))
+def notes_write(p: NotesWriteParams, ctx):
+    import json
+
+    from versline.services.telegram_notes import NotesInbox, NotesOptions
+
+    try:
+        plan = json.loads(p.plan)
+    except ValueError as exc:
+        raise ValueError(f"The plan is not valid JSON: {exc}") from exc
+    if not isinstance(plan, dict):
+        raise ValueError("The plan must be a JSON object")
+    out = Path(p.output).expanduser()
+    options = NotesOptions(output_dir=out, temp_dir=out)
+    source = None
+    with interactive(ctx):
+        if p.reply:
+            from versline.services.channel_archive.sources.telegram import TelegramSource
+
+            try:
+                source = TelegramSource(proxy=p.telegram_proxy)
+            except RuntimeError as exc:
+                ctx.log(f"Not replying in Telegram: {exc}", level="warning")
+        try:
+            result = NotesInbox(source, None, None, options).write(p.draft_id, plan, reply=source is not None)
+        finally:
+            if source is not None:
+                source.close()
+    for path in result.outputs:
+        ctx.artifact(path)
+    for warning in result.warnings:
+        ctx.log(warning, level="warning")
+    return {"outputs": [str(x) for x in result.outputs], "written": result.written, "appended": result.appended,
+            "ignored": result.ignored, "output_dir": str(out)}
