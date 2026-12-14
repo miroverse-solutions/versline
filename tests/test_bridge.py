@@ -1,6 +1,8 @@
 """Bridge protocol, command adapter, manifest and an end-to-end tool run (LLM calls stubbed)."""
 import io
 import json
+import os
+import subprocess
 import sys
 import types
 from pathlib import Path
@@ -208,6 +210,31 @@ def test_every_tool_passes_only_options_its_command_accepts(tmp_path, monkeypatc
 # ---------------------------------------------------------------- end to end
 
 
+def test_bridge_cli_preserves_persian_paths_on_legacy_stdio(tmp_path):
+    source = tmp_path / "یادداشت‌های ورودی"
+    source.mkdir()
+    (source / "جلسهٔ اول.md").write_text("متن فارسی\n", encoding="utf-8")
+    destination = tmp_path / "گزارش‌های خروجی"
+    request = {
+        "params": {"sources": [str(source)], "copy_to": str(destination), "duplicates": False},
+        "workdir": str(tmp_path / "پوشهٔ کاری"),
+    }
+    completed = subprocess.run(
+        [sys.executable, "-m", "versline.cli", "bridge", "run", "organize.report"],
+        cwd=tmp_path,
+        env={**os.environ, "PYTHONIOENCODING": "cp1252", "VERSLINE_CONFIG_DIR": str(tmp_path / "config")},
+        input=(json.dumps(request, ensure_ascii=False) + "\n").encode("utf-8"),
+        capture_output=True,
+        timeout=30,
+    )
+    stream = [json.loads(line) for line in completed.stdout.decode("utf-8").splitlines()]
+    assert completed.returncode == 0, (stream, completed.stderr)
+    report = destination / "stats.md"
+    assert str(source.resolve()) in report.read_text(encoding="utf-8")
+    assert stream[-1]["data"]["outputs"] == [str(report.resolve())]
+    assert stream[-1]["artifacts"] == [{"path": str(report.resolve()), "kind": "note", "exists": True}]
+
+
 def test_summarize_file_end_to_end(tmp_path, monkeypatch):
     from versline.services import summarizer
 
@@ -218,17 +245,17 @@ def test_summarize_file_end_to_end(tmp_path, monkeypatch):
 
     monkeypatch.setattr(summarizer.TextSummarizer, "process_file", fake_process)
     monkeypatch.chdir(tmp_path)
-    note = tmp_path / "vault" / "lecture.md"
+    note = tmp_path / "یادداشت‌ها" / "جلسهٔ اول.md"
     note.parent.mkdir()
     note.write_text("long text", encoding="utf-8")
-    output = tmp_path / "vault" / "lecture_summary.md"
+    output = note.with_name("خلاصهٔ جلسهٔ اول.md")
 
     out = io.StringIO()
     code = run("summarize.file", {"params": {"inputs": [str(note)], "output": str(output), "mode": "outline"}},
                None, workdir=tmp_path / "work", out=out)
     stream = events(out)
     assert code == 0, stream
-    assert output.read_text(encoding="utf-8") == "# Summary of lecture.md\n"
+    assert output.read_text(encoding="utf-8") == "# Summary of جلسهٔ اول.md\n"
     kinds = [e["type"] for e in stream]
     assert kinds[0] == "hello" and kinds[-1] == "result"
     assert any(e["type"] == "progress" and e["label"] == "Chunk 1/2" for e in stream)

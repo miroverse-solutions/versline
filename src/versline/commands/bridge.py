@@ -1,4 +1,5 @@
 """`versline bridge`: machine-readable interface used by the Versobs Obsidian plugin and other front ends."""
+import io
 import json
 import sys
 from pathlib import Path
@@ -33,9 +34,15 @@ def run(
     The request is {"params": {...}, "llm": {"model": ..., "provider": ..., "proxy": ...}}, or just the params
     object. After it, stdin may carry {"type":"answer","id":...,"value":...} and {"type":"cancel"} lines.
     """
+    from versline.bridge.protocol import Emitter, real_stdout
     from versline.bridge.runner import run as run_tool
 
     stdin = sys.stdin
+    # The bridge client sends UTF-8 regardless of the process locale or bundled Python defaults.
+    if isinstance(stdin, io.TextIOWrapper):
+        stdin.reconfigure(encoding="utf-8", errors="strict")
+    stdout = real_stdout()
+    emitter = Emitter(stdout)
     try:
         if params is not None:
             raw = params
@@ -45,17 +52,15 @@ def run(
             raw = stdin.readline()
         request = json.loads(raw) if raw and raw.strip() else {}
     except ValueError as exc:
-        sys.__stdout__.write(json.dumps({"type": "error", "code": "invalid_request", "message": str(exc)}) + "\n")
+        emitter.emit("error", code="invalid_request", message=str(exc))
         raise typer.Exit(2)
     if not isinstance(request, dict):
         request = {}
     if "params" not in request and "llm" not in request and "workdir" not in request:
         request = {"params": request}
     try:
-        code = run_tool(tool, request, stdin, workdir=workdir, verbose=verbose)
+        code = run_tool(tool, request, stdin, workdir=workdir, verbose=verbose, out=stdout)
     except Exception as exc:  # a bug in the bridge itself: still answer in protocol form
-        sys.__stdout__.write(json.dumps({"type": "error", "code": "internal", "message": f"{type(exc).__name__}: {exc}"},
-                                        ensure_ascii=False) + "\n")
+        emitter.emit("error", code="internal", message=f"{type(exc).__name__}: {exc}")
         code = 1
-    sys.__stdout__.flush()
     raise typer.Exit(code)
