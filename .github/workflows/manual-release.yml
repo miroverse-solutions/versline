@@ -12,6 +12,11 @@ on:
         required: false
         type: boolean
         default: false
+      skip_macos:
+        description: 'Skip macOS tests for this release'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -24,6 +29,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
+        exclude: ${{ fromJSON(inputs.skip_macos && '[{"os":"macos-latest"}]' || '[]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
