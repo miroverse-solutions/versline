@@ -24,7 +24,11 @@ if ($curl) {
     $ProgressPreference = "SilentlyContinue"
     Invoke-WebRequest $zip.browser_download_url -OutFile $tmp -UseBasicParsing
 }
-if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
+# The bridge keeps its job caches alongside the bundled executable and libraries.
+foreach ($component in @("versline.exe", "_internal")) {
+    $installed = Join-Path $dir $component
+    if (Test-Path -LiteralPath $installed) { Remove-Item -LiteralPath $installed -Recurse -Force }
+}
 
 # Extract entry by entry so we can draw a curl-style bar; Expand-Archive's own progress is unreadable.
 Write-Host "Extracting Versline..."

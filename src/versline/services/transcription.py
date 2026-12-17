@@ -115,11 +115,16 @@ def _work_dir_for(file_path: str) -> Path:
     Directories created before this marker existed are adopted by the first file that asks for them.
     """
     source = str(Path(file_path).resolve())
-    base = Path("work_dir") / Path(file_path).stem
+    original_stem = Path(file_path).stem
+    # A valid media filename can leave a stem that Win32 trims as a directory name.
+    stem = original_stem.rstrip(" .") if os.name == "nt" else original_stem
+    work_root = Path("work_dir")
+    base = work_root / stem
     marker = base / "source.txt"
     try:
-        if base.exists() and marker.exists() and marker.read_text(encoding="utf-8") != source:
-            base = Path("work_dir") / f"{Path(file_path).stem}-{hashlib.sha1(source.encode('utf-8')).hexdigest()[:8]}"
+        if stem != original_stem or (marker.exists() and marker.read_text(encoding="utf-8") != source):
+            digest = hashlib.sha1(source.encode("utf-8")).hexdigest()[:8]
+            base = work_root / f"{stem}-{digest}"
             marker = base / "source.txt"
         base.mkdir(parents=True, exist_ok=True)
         if not marker.exists():

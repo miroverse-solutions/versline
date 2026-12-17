@@ -1,8 +1,10 @@
 import json
+import os
 import shutil
 import subprocess
 import sys
 import time
+from pathlib import Path
 from typing import Optional
 
 import typer
@@ -112,13 +114,14 @@ def update_command():
         # Windows cannot replace versline.exe while it is running, so hand over to the
         # installer in a new window that starts after this process exits.
         command = (
-            "Start-Sleep -Seconds 2; "
+            f"Wait-Process -Id {os.getpid()} -ErrorAction SilentlyContinue; "
             f"irm https://raw.githubusercontent.com/{REPO}/main/install.ps1 | iex; "
             "Read-Host 'Press Enter to close'"
         )
         subprocess.Popen(
             ["powershell", "-NoProfile", "-Command", command],
             creationflags=subprocess.CREATE_NEW_CONSOLE,
+            cwd=Path.home(),
         )
         console.print("A new window will finish the update. Then open a new terminal.")
         return
