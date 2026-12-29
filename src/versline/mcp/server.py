@@ -14,13 +14,16 @@ import tempfile
 from pathlib import Path
 from typing import Optional
 
-from mcp.server.fastmcp import FastMCP
+try:
+    from mcp.server.mcpserver import MCPServer
+except ImportError:  # MCP Python SDK 1.x
+    from mcp.server.fastmcp import FastMCP as MCPServer
 
 # ---------------------------------------------------------------------------
 # MCP server
 # ---------------------------------------------------------------------------
 
-mcp = FastMCP(
+mcp = MCPServer(
     "versline",
     instructions="Miroverse Toolkit — transcription, translation, summarization, Q&A, slides, and more.",
 )
@@ -113,6 +116,12 @@ def transcribe(
     provider: Optional[str] = None,
     json_output: bool = False,
     note: Optional[str] = None,
+    timestamped: bool = False,
+    audio_index: bool = False,
+    index_note: Optional[str] = None,
+    index_model: Optional[str] = None,
+    index_prompt_file: Optional[str] = None,
+    allow_approximate: bool = False,
 ) -> str:
     cmd = ["transcribe", file_path]
     cmd += _build_llm_args(model=model, provider=provider)
@@ -122,6 +131,37 @@ def transcribe(
         cmd += ["--json"]
     if note:
         cmd += ["--note", note]
+    if timestamped:
+        cmd.append("--timestamped")
+    if audio_index:
+        cmd.append("--audio-index")
+        if index_note:
+            cmd += ["--index-note", index_note]
+        if index_model:
+            cmd += ["--index-model", index_model]
+        if index_prompt_file:
+            cmd += ["--index-prompt-file", index_prompt_file]
+        if allow_approximate:
+            cmd.append("--allow-approximate")
+    return _versline_subprocess(*cmd)
+
+
+@mcp.tool(name="audio_index", description="Create a Persian timed topic index from media, JSON, SRT, VTT, LRC or timed text.")
+def audio_index(
+    file_path: str, *, output: Optional[str] = None, format: Optional[str] = None,
+    model: Optional[str] = None, provider: Optional[str] = None, note: Optional[str] = None,
+    prompt_file: Optional[str] = None, allow_approximate: bool = False, force: bool = False, recursive: bool = False,
+) -> str:
+    cmd = ["audio-index", file_path, *_build_llm_args(model=model, provider=provider)]
+    for option, value in (("--output", output), ("--format", format), ("--note", note), ("--prompt-file", prompt_file)):
+        if value:
+            cmd += [option, value]
+    if allow_approximate:
+        cmd.append("--allow-approximate")
+    if force:
+        cmd.append("--force")
+    if recursive:
+        cmd.append("--recursive")
     return _versline_subprocess(*cmd)
 
 

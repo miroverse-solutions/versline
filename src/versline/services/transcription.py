@@ -576,7 +576,7 @@ class AudioTranscriber:
                 end = float(w.get("end"))
             except Exception:
                 continue
-            token = str(w.get("word", "")).strip()
+            token = str(w.get("word") or w.get("text") or "").strip()
             if not token:
                 continue
             if cur and (start - cur["end"] > max_gap or end - cur["start"] > max_len):
@@ -1041,7 +1041,14 @@ class AudioTranscriber:
         if not timestamped:
             return full_text
         
-        # --- Phase 2: Timestamp strategy (native API first, chunk-based fallback) ---
+        return self.timestamp_text(file_path, full_text, progress_callback=progress_callback,
+                                   timestamp_model=timestamp_model, native_timestamps_only=native_timestamps_only,
+                                   force=force or force_timestamps)
+
+    def timestamp_text(self, file_path: str, full_text: str, *, progress_callback=None, timestamp_model=None,
+                       native_timestamps_only=False, force=False, keep_native_segments=False):
+        """Align an existing transcript without running or changing the main transcription."""
+
         tm = timestamp_model or self.default_timestamp_model()
         ts_chunk_sec = 30
         ts_overlap = 3
@@ -1060,7 +1067,7 @@ class AudioTranscriber:
             logger.info("🔍 Trying native timestamp API (verbose_json + timestamp_granularities)...")
             try:
                 native_result = self._native_timestamps_chunked(
-                    tm, file_path, ts_dir, force=force or force_timestamps
+                    tm, file_path, ts_dir, force=force
                 )
                 source = str(native_result.get("source", "")) if isinstance(native_result, dict) else ""
                 if isinstance(native_result, dict) and source.startswith("api_native"):
@@ -1081,7 +1088,11 @@ class AudioTranscriber:
                             full_text, native_result["words"], total_duration=native_result.get("duration")
                         )
 
-                    if native_result.get("segments_native", True):
+                    if keep_native_segments:
+                        # For navigation, retain the exact pairing of speech with native timestamps.
+                        # The full edited text is still available separately in result["text"].
+                        order = [("native segments", lambda: api_segments)]
+                    elif native_result.get("segments_native", True):
                         order = [("segments", _align_by_segments), ("words", _align_by_words)]
                     else:
                         order = [("words", _align_by_words), ("segments", _align_by_segments)]
@@ -1128,7 +1139,7 @@ class AudioTranscriber:
         
         def transcribe_one(i, chunk_path):
             nonlocal completed
-            start_sec = i * ts_chunk_sec
+            start_sec = i * (ts_chunk_sec - ts_overlap)
             end_sec = start_sec + ts_chunk_sec
             try:
                 if use_stt:
@@ -1148,6 +1159,8 @@ class AudioTranscriber:
                     completed += 1
                 return i, start_sec, end_sec, ""
         
+        if not chunks:
+            raise RuntimeError("No audio chunks available for timestamping")
         max_w = min(len(chunks), 16)
         with ThreadPoolExecutor(max_workers=max_w) as ex:
             futures = {ex.submit(transcribe_one, i, p): i for i, p in enumerate(chunks)}

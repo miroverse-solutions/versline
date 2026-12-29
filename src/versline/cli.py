@@ -88,8 +88,9 @@ app = typer.Typer(
 # import time, much more on a first Windows run), so skip them when only a setup command is requested.
 _LIGHT_COMMANDS = {"init", "config", "update", "organize", "export", "bridge", "obsidian", "--version"}
 if not (len(sys.argv) > 1 and sys.argv[1] in _LIGHT_COMMANDS):
-    from versline.commands import transcribe, translate, qude, qualcode, slides, summarize, research, telegram
+    from versline.commands import audio_index, transcribe, translate, qude, qualcode, slides, summarize, research, telegram
 
+    app.add_typer(audio_index.app, name="audio-index", help="Create a timed Persian topic index from audio or a timed transcript.")
     app.add_typer(transcribe.app, name="transcribe", help="[cyan]Convert audio/video to text[/cyan] using advanced LLMs.")
     app.add_typer(translate.app, name="translate", help="[cyan]Translate text files[/cyan] to other languages.")
     app.add_typer(qude.app, name="qude", help="[cyan]Generate questions[/cyan] from documents (Flashcards, MCQs).")

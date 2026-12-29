@@ -4,7 +4,7 @@
 
 Global options (`-v`, `--env-file`, `--extra-body`) may be written before or after the command and its inputs; see [Configuration](configuration.md#global-cli-options). Run `versline <command> --help` for the authoritative list.
 
-**Batch mode** (`transcribe`, `translate`, `summarize`, `qualcode`, `slides`, `qude`): give any number of files, folders or glob patterns, with options after them, e.g. `versline translate notes/ extra.md -l French`. Folders are expanded to the files the command understands (`--recursive` also searches sub-folders; files this toolkit generated, such as `*_translated.md`, are ignored). Files already finished are skipped (output exists; use `-f/--force` to redo) and an interrupted file resumes from its saved progress. One failing file does not stop the others; the exit code is 1 if any failed. With several inputs, `-o` is an output **directory**.
+**Batch mode** (`transcribe`, `audio-index`, `translate`, `summarize`, `qualcode`, `slides`, `qude`): give any number of files, folders or glob patterns, with options after them, e.g. `versline translate notes/ extra.md -l French`. Folders are expanded to the files the command understands (`--recursive` also searches sub-folders; files this toolkit generated, such as `*_translated.md`, are ignored). Files already finished are skipped (output exists; use `-f/--force` to redo) and an interrupted file resumes from its saved progress. One failing file does not stop the others; the exit code is 1 if any failed. With several inputs, `-o` is an output **directory**.
 
 **Common LLM options** (available on most commands, override the configured values): `--model`, `--provider` (Google, OpenAI, OpenRouter, AvalAI, OpenAICompatible), `--api-key`, `--api-endpoint`, `--proxy`, `--extra-body`.
 **Prompt notes** (most commands): `--note TEXT` appends an instruction to the prompt; `--note-file FILE` does the same from a `.md`/`.txt` file.
@@ -40,6 +40,7 @@ Audio/video is split with ffmpeg into overlapping chunks (default 900 s, 180 s o
 | `--skip-blocked` | Without a fallback model: skip blocked chunks (a placeholder marks the gap) instead of aborting | off |
 | `--compress` | Re-encode audio to mono low-bitrate mp3 before splitting so chunks stay small (avoids provider payload limits) | off |
 | `--compress-kbps` | Bitrate (kbps) used by `--compress` | 32 |
+| `--audio-index` | Save a [timed topic index](#audio-index) alongside the transcript | off |
 | `--timestamped` | Also produce time-aligned segments. Tries the native STT endpoint (`verbose_json`) and falls back to chunk-based timestamping. Writes a JSON result plus the full text in a sibling `.md`. | off |
 | `--timestamp-model` | STT model | `gpt-4o-mini-transcribe`; `elevenlabs/scribe-v2` on OpenRouter |
 | `--chunk-minutes N` | Minutes per chunk for chunk-based phases | config |
@@ -53,6 +54,25 @@ Plus the common LLM and prompt-note options.
 **Blocked chunks.** When the provider refuses a chunk for content-policy reasons (`content_filter`, `PROHIBITED_CONTENT`, `SAFETY`, …), the chunk is not retried with the same model. With a fallback model set, only that chunk is sent to it and the next chunk goes back to the main model. If the fallback blocks it too, the chunk is skipped, the rest is transcribed, a placeholder such as `[⚠️ 15:00 تا 24:00 پیاده نشد: …]` marks the gap, and an error at the end names the missing time range (the overlap that neighbouring chunks cover is not counted as missing). Without a fallback model the run stops at the blocked chunk unless `--skip-blocked` is given. Merging the chunks is done locally (text overlap matching) and calls no model.
 
 Speech-to-text models (names containing `whisper`, `scribe` or `transcribe`, or an `--api-endpoint` ending in `/audio/transcriptions`) are sent to the `/audio/transcriptions` endpoint instead of `chat/completions`. They return plain text: the prompt, `--note` and speaker labels do not apply.
+
+## `audio-index`
+
+```sh
+versline transcribe lecture.mp3 --audio-index --timestamped
+versline audio-index lecture.mp3
+versline audio-index lecture.json --format txt
+versline audio-index lesson.srt -o index.md --note "تعریف‌ها و شواهد را جدا بیاور"
+versline audio-index "lessons/*.vtt" -o indexes/
+```
+
+Create a Persian topic index, one start time and descriptive title per line. The standalone command writes `lecture_audio_index.md` beside the input. With `transcribe --audio-index`, the file goes beside the primary output. Add `--timestamped` to retain reusable JSON with edited `text` and the timing provider’s original `segments`.
+
+- **Timed transcripts** may be UTF-8 JSON (Versline, Whisper, WhisperX, top-level lists, `words`, `segments`, `segments[].words`, `word_segments`), SRT, WebVTT, LRC or TXT/Markdown. Examples include `[{"word":"صاحب","start":1032.5,"end":1033}]`, `[{"text":"صاحب یعنی همراه","start":1032.5,"end":1036}]`, `17:12 text`, `[۱۷:۱۲] text` and `00:17:12.500 --> 00:17:16 text`. Use absolute seconds or clock times. Untimed text and clocks that reset at chunk boundaries are rejected. Only the text model is needed for timed files.
+- **Timing** comes from the first matched word or the start of its phrase, rounded down for display. Media requires a timestamp-capable provider. Use `--timestamp-model` to select its model. Transcription is saved before indexing. Opt into coarse timestamps with `--allow-approximate` to accept an approximate index with a warning.
+- **Options** include `--format md|txt`, `--note` or `--note-file`, `--prompt-file`, `--model` for text generation and the common connection options. With `transcribe`, use `--index-note`, `--index-prompt-file` and `--index-model`. Select a separate text model if the primary model only accepts speech.
+- **Prompt** overrides replace the [editorial instructions](../../src/versline/resources/prompts/audio_index_prompt.md). The JSON contract and transcript are appended automatically. Quotations and citations are checked against the transcript. There is no external source lookup.
+- **Resume** reuses completed sections from local cache. Existing files are skipped. Use `audio-index --force` to rebuild the index while retaining the saved transcript. With `transcribe`, `--force` also rebuilds the transcript.
+- **Integrations** expose `audio.index` with `inputs` in Bridge and `audio_index` with `file_path` in MCP. Both support `audio_index=true` on `transcribe`.
 
 ## `translate`
 

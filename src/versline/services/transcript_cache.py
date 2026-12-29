@@ -55,6 +55,7 @@ class Transcript:
     source: str = ""
     created: float = 0.0
     version: int = CACHE_VERSION
+    native_language: Optional[str] = None
 
     @classmethod
     def from_dict(cls, data: dict) -> "Transcript":

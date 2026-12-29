@@ -73,6 +73,16 @@ versline transcribe "https://example.com/lecture.mp4"
 
 نتیجه در پوشه‌ی `output` ذخیره می‌شود. اگر کار نیمه‌کاره قطع شد، همان دستور را دوباره بزنید؛ از ادامه کار می‌کند.
 
+### فهرست صوتی زمان‌دار
+
+```sh
+versline transcribe lecture.mp3 --audio-index --timestamped
+versline audio-index lecture.srt
+versline audio-index lecture.json --format txt
+```
+
+با `--audio-index` فهرست در کنار متن ذخیره می‌شود. اگر متن زمان‌دار دارید، دستور مستقل `audio-index` بدون ارسال صوت، فهرست را می‌سازد. هر سطر زمان آغاز یک نکته و عنوان آن را نشان می‌دهد، مانند «17:12 معنای «صاحب»: همراه و رفیق در عمل صالح.» [راهنمای ورودی‌ها و تنظیمات](docs/fa/commands.md#audio-index)
+
 ### 🌐 ترجمه
 
 ```sh
@@ -146,6 +156,7 @@ versline update
 | `versline config` | نمایش تنظیمات ذخیره‌شده |
 | `versline update` | به‌روزرسانی برنامه |
 | `versline transcribe` | صوت/ویدیو ← متن |
+| `versline audio-index` | فهرست موضوعی زمان‌دار از صوت یا متن زمان‌دار |
 | `versline translate` | ترجمه‌ی فایل |
 | `versline summarize` | خلاصه‌سازی |
 | `versline telegram` | بایگانی کانال تلگرام، تقریر مباحثات یک گفتگو، فهرست مخاطبین/گفتگوها، ارسال و فوروارد گروهی |

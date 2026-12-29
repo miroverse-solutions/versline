@@ -6,7 +6,9 @@ from typing import List, Optional
 from pathlib import Path
 from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, TaskProgressColumn
 from loguru import logger
-import os
+from versline.commands.audio_index import align_audio, write_index
+from versline.services.audio_index import atomic_write, index_path
+from versline.services.timed_input import from_data
 
 from versline.services.transcription import AudioTranscriber
 from versline.config import settings, parse_extra_body
@@ -76,6 +78,11 @@ def transcribe_file(
     recursive: bool = typer.Option(False, "--recursive", help="Also search sub-folders of folder inputs"),
     note: Optional[str] = typer.Option(None, "--note", help="Additional instruction to append to the prompt"),
     note_file: Optional[Path] = typer.Option(None, "--note-file", help="Path to a .md or .txt file with an additional instruction"),
+    audio_index: bool = typer.Option(False, "--audio-index", help="Also save a Persian timed topic index"),
+    index_note: Optional[str] = typer.Option(None, "--index-note", help="Guidance for indexing only"),
+    index_prompt_file: Optional[Path] = typer.Option(None, "--index-prompt-file", exists=True, dir_okay=False),
+    index_model: Optional[str] = typer.Option(None, "--index-model", help="Text model for the index"),
+    allow_approximate: bool = typer.Option(False, "--allow-approximate", help="Allow coarse timestamps for the index"),
     # Timestamp options
     timestamped: bool = typer.Option(False, "--timestamped", help="Produce timestamp-aligned segments along with the full text"),
     timestamp_model: Optional[str] = typer.Option(None, "--timestamp-model", help="Model to use for timestamp annotation (e.g. gpt-4o-transcribe)"),
@@ -109,6 +116,8 @@ def transcribe_file(
         typer.echo(ctx.get_help())
         raise typer.Exit()
         
+    if audio_index and native_timestamps_only and allow_approximate:
+        raise typer.BadParameter("--native-timestamps-only conflicts with --allow-approximate")
     if model:
         settings.llm.model = model
     if provider:
@@ -166,7 +175,7 @@ def transcribe_file(
             logger.info("Loaded custom prompt from file.")
         else:
             logger.warning(f"Prompt file not found: {prompt_file}. Using default.")
-    elif json_output:
+    elif json_output and not (audio_index and timestamped):
         try:
             transcriber.transcription_prompt = load_prompt("transcription_json_prompt.md")
             logger.info("Loaded JSON transcription prompt.")
@@ -176,6 +185,8 @@ def transcribe_file(
 
     def output_path_for(media_path: Path, as_json: bool) -> Path:
         if output and not output_is_dir:
+            if audio_index and timestamped and output.suffix.lower() == ".md":
+                return output.with_suffix(".json")
             return output
         name = Path(media_path).with_suffix(".json" if as_json else ".md").name
         return (output if output else Path(settings.output_directory)) / name
@@ -183,16 +194,29 @@ def transcribe_file(
     produced: List[Path] = []
     warnings.clear()
 
-    def process_one(item):
-        # Local files can be checked for finished output before any work; URLs only after download.
-        if not is_url(str(item)) and not force:
-            expected = output_path_for(Path(item), json_output or timestamped)
-            if output_is_complete(expected):
-                logger.info(f"Skipping {item}: {expected} already exists (use --force to redo)")
-                if expected.suffix == ".md":
-                    produced.append(expected)
-                return SKIPPED
+    def create_index(source, expected, content, skipped, progress):
+        # Structured --json can contain chunk-local clocks. Only --timestamped is
+        # already aligned. Otherwise take just the text and timestamp it independently.
+        if timestamped and isinstance(content, dict):
+            timed = from_data(content)
+        else:
+            text = content["text"] if isinstance(content, dict) else content
+            timed = align_audio(source, transcriber, text=text, skipped=skipped, timestamp_model=timestamp_model,
+                                allow_approximate=allow_approximate, force=force, progress=progress)
+            if timestamped:
+                data = {"text": timed.text, "segments": timed.segments, "segments_count": len(timed.segments),
+                        "words": timed.words, "timestamp_method": timed.timestamp_method,
+                        "native_duration": timed.duration, "native_language": timed.native_language,
+                        "skipped_ranges": timed.skipped_ranges}
+                atomic_write(expected, json.dumps(data, ensure_ascii=False, indent=2))
+                logger.success(f"Timed transcription saved to: {expected}")
+        target = index_path(expected)
+        write_index(timed, target, transcriber.tracker, model=index_model, note=index_note,
+                    prompt_file=index_prompt_file, allow_approximate=allow_approximate, force=force,
+                    progress=progress, notices=warnings)
+        produced.append(target)
 
+    def process_one(item):
         if is_url(str(item)):
             logger.info(f"Detected URL. Downloading content from {item}...")
             download_dir = settings.temp_directory / "downloads"
@@ -208,11 +232,29 @@ def transcribe_file(
             except Exception as e:
                 logger.error(f"Failed to download file: {e}")
                 raise typer.Exit(code=1)
-            if not force and output_is_complete(output_path_for(resolved_path, json_output or timestamped)):
-                logger.info(f"Skipping {item}: output already exists (use --force to redo)")
-                return SKIPPED
         else:
             resolved_path = Path(item)
+
+        expected = output_path_for(resolved_path, json_output or timestamped)
+        if not force and output_is_complete(expected):
+            if expected.suffix == ".md":
+                produced.append(expected)
+            if audio_index and not output_is_complete(index_path(expected)):
+                logger.info(f"Indexing saved transcript: {expected}")
+                content = expected.read_text(encoding="utf-8-sig")
+                if timestamped or json_output:
+                    content = json.loads(content)
+                create_index(resolved_path, expected, content, None, logger.info)
+                return DONE
+            logger.info(f"Skipping {item}: requested output already exists (use --force to redo)")
+            return SKIPPED
+
+        if audio_index and timestamped and not force and output_is_complete(expected.with_suffix(".md")):
+            # Timestamping may have failed after the primary pass finished.
+            text_path = expected.with_suffix(".md")
+            produced.append(text_path)
+            create_index(resolved_path, expected, text_path.read_text(encoding="utf-8-sig"), None, logger.info)
+            return DONE
 
         logger.info(f"Starting transcription for: {resolved_path}")
 
@@ -237,7 +279,7 @@ def transcribe_file(
                     overlap=overlap,
                     progress_callback=progress_handler,
                     force=force,
-                    timestamped=timestamped,
+                    timestamped=timestamped and not audio_index,
                     timestamp_model=timestamp_model,
                     chunk_minutes=chunk_minutes,
                     native_timestamps_only=native_timestamps_only,
@@ -245,6 +287,21 @@ def transcribe_file(
                     skip_blocked=skip_blocked,
                     compress_kbps=compress_kbps if compress else None,
                 )
+
+            if audio_index:
+                output_path = expected.with_suffix(".md") if timestamped else expected
+                atomic_write(output_path, full_text)
+                logger.success(f"Transcription saved to: {output_path}")
+                if output_path.suffix == ".md":
+                    produced.append(output_path)
+                report_skipped(resolved_path, output_path, transcriber.skipped_ranges)
+                if json_output and not timestamped:
+                    full_text = json.loads(full_text)["text"]
+                with Progress() as progress:
+                    task = progress.add_task("Preparing audio index…", total=None)
+                    create_index(resolved_path, expected, full_text, transcriber.skipped_ranges,
+                                 lambda msg: progress.update(task, description=msg))
+                return DONE
 
             output_path = output_path_for(
                 resolved_path, json_output or (timestamped and isinstance(full_text, dict))
@@ -269,7 +326,8 @@ def transcribe_file(
 
             report_skipped(resolved_path, output_path, transcriber.skipped_ranges)
         except Exception as e:
-            logger.error(f"Transcription failed for {resolved_path}: {e}")
+            stage = "Audio index" if audio_index and output_is_complete(expected) else "Transcription"
+            logger.error(f"{stage} failed for {resolved_path}: {e}")
             raise typer.Exit(code=1)
         return DONE
 
@@ -277,9 +335,10 @@ def transcribe_file(
         run_batch(inputs, process_one)
     finally:
         print_cost_report(transcriber.tracker, api_key=settings.llm.api_key)
-        if len(warnings) > 1 or (warnings and len(inputs) > 1):
+        missing = [w for w in warnings if w["kind"] == "skipped_ranges"]
+        if len(missing) > 1 or (missing and len(inputs) > 1):
             logger.error("⚠️ Some parts of the audio were not transcribed:")
-            for w in warnings:
+            for w in missing:
                 logger.error(f"   • {w['message']}")
 
     run_exports(produced, export, export_frontmatter, {

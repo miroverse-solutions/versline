@@ -16,7 +16,8 @@ from versline.services.ai import track_openai_usage
 class TextLLM:
     """Single-prompt text generation with the configured LLM provider (summaries, taqrir, reading images)."""
 
-    def __init__(self, tracker):
+    def __init__(self, tracker, *, model: str | None = None):
+        self.model = model
         self.tracker = tracker
 
     def _openai_client(self, provider: str):
@@ -33,7 +34,7 @@ class TextLLM:
 
     def _once(self, prompt: str) -> str:
         provider = (settings.llm.provider or "google").lower()
-        model = settings.llm.model
+        model = self.model or settings.llm.model
         if provider == "google":
             client = ai.configure_gemini(settings.llm)
             response = client.models.generate_content(model=model, contents=prompt)

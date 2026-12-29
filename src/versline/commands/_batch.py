@@ -15,6 +15,7 @@ MEDIA_EXTENSIONS = {
 
 # Files this toolkit generates itself; skipped when a folder is expanded so reruns don't feed outputs back in.
 GENERATED_NAME_PATTERNS = (
+    re.compile(r"_audio_index$"),
     re.compile(r"_translated$"),
     re.compile(r"_summary_(outline|detailed|slides)$"),
     re.compile(r"_qual_\d"),

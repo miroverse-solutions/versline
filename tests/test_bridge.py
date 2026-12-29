@@ -142,7 +142,7 @@ def test_manifest_lists_every_tool_with_bilingual_labels():
     data = manifest()
     assert data["protocol"] == PROTOCOL_VERSION
     names = {t["name"] for t in data["tools"]}
-    assert {"transcribe", "translate.file", "summarize.file", "qude", "qualcode", "research.outline",
+    assert {"transcribe", "audio.index", "translate.file", "summarize.file", "qude", "qualcode", "research.outline",
             "research.full", "slides", "export", "telegram.archive", "telegram.taqrir", "telegram.contacts", "telegram.members", "telegram.chats", "organize.report",
             "config.get", "config.set", "obsidian.install"} <= names
     for item in data["tools"]:
@@ -154,7 +154,8 @@ def test_manifest_lists_every_tool_with_bilingual_labels():
 
 
 MINIMAL_PARAMS = {
-    "transcribe": {"inputs": ["a.mp3"], "output": "a.md"},
+    "transcribe": {"inputs": ["a.mp3"], "output": "a.md", "audio_index": True},
+    "audio.index": {"inputs": ["a.srt"], "output": "a_audio_index.md"},
     "translate.file": {"inputs": ["a.md"]},
     "translate.text": {"text": "hi"},
     "summarize.file": {"inputs": ["a.md"]},
@@ -289,3 +290,23 @@ def test_config_set_and_get(tmp_path, monkeypatch):
     out = io.StringIO()
     assert run("config.set", {"params": {"values": {"PATH": "x"}}}, None, workdir=tmp_path, out=out) == 1
     assert events(out)[-1]["code"] == "bad_input"
+
+
+def test_audio_index_artifact_and_progress(tmp_path, monkeypatch):
+    from versline.services.channel_archive.llm import TextLLM
+
+    monkeypatch.setenv("VERSLINE_CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.setattr(TextLLM, "generate", lambda self, prompt: json.dumps(
+        {"entries": [{"id": 1, "anchor": "احمق و مجنون", "title": "تفاوت احمق و مجنون"}]}))
+    source = tmp_path / "جلسه.txt"
+    source.write_text("47:30 احمق و مجنون چه فرقی دارند؟", encoding="utf-8")
+    output = tmp_path / "فهرست.md"
+    out = io.StringIO()
+    code = run("audio.index", {"params": {"inputs": [str(source)], "output": str(output), "model": "text-test"}},
+               None, workdir=tmp_path / "work", out=out)
+    stream = events(out)
+    assert code == 0, stream
+    assert output.read_text(encoding="utf-8") == "47:30 تفاوت احمق و مجنون.\n"
+    assert stream[-1]["data"]["outputs"] == [str(output.resolve())]
+    assert any(e["type"] == "progress" and "Indexing part" in e["label"] for e in stream)
+    assert any(e["type"] == "cost" for e in stream)
