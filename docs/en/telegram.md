@@ -449,3 +449,26 @@ versline telegram archive @lectures --types audio,voice,video --max-size 200 --s
 ```
 
 See also [Troubleshooting](troubleshooting.md#telegram).
+
+## Publish an Obsidian note with custom emoji
+
+In Versobs, choose **Telegram: publish note…** on a Markdown note. The command previews the destination and converted text before sending, records the resulting Telegram link, and optionally moves the note to a published folder.
+
+Create `telegram-publish.json` in a folder containing drafts (or any parent folder). For example:
+
+```json
+{
+  "channel": "@your_channel",
+  "heading": "Post",
+  "emojis": {"my-seal.gif": "1234567890123456789"},
+  "published_folder": "Posts/Published",
+  "mark_published": true,
+  "link_preview": false
+}
+```
+
+Use **Run a Versline tool → List custom emoji pack** (`telegram.emoji_pack`) to look up your pack's real document IDs. Copy them as strings into the profile; map each image filename (or full embed path) to its emoji ID. A note can then use `![[my-seal.gif|24]]`. An empty heading publishes the note body after front matter; a specified heading selects only that section. Unmapped image embeds stop publication. The text must fit one Telegram message (4096 UTF-16 units).
+
+The bridge tool `telegram.publish_note` previews when no approval key is supplied. Use the preview's `approval_key` for the actual send. Versline stores receipts locally and uses a stable Telegram random ID to prevent duplicate sends if a job is retried. A published note with a recorded Telegram message ID cannot be sent again from the Versobs command.
+
+The account must have permission to publish in the selected Telegram channel. Premium custom emojis require the appropriate Telegram account access.

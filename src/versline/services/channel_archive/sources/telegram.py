@@ -454,6 +454,71 @@ class TelegramSource:
         except RPCError as exc:
             raise _send_error(exc) from exc
 
+    def require_publish_channel(self, entity: Any) -> None:
+        """Only broadcast channels where this account can post are publication targets."""
+        if chat_kind(entity) != "channel":
+            raise ValueError("The publication destination must be a Telegram channel.")
+        rights = getattr(entity, "admin_rights", None)
+        if not (getattr(entity, "creator", False) or (rights and rights.post_messages)):
+            raise ValueError("The current Telegram account cannot publish in this channel.")
+
+    def custom_emoji_documents(self, ids: List[int]) -> dict:
+        """Resolve stable custom emoji document IDs to the Unicode emoji Telegram requires."""
+        from telethon.tl.functions.messages import GetCustomEmojiDocumentsRequest
+        from telethon.tl.types import DocumentAttributeCustomEmoji
+
+        self._connect()
+        result = {}
+        for start in range(0, len(ids), 100):
+            docs = self._run(self._client(GetCustomEmojiDocumentsRequest(ids[start:start + 100])))
+            for doc in docs:
+                attr = next((a for a in getattr(doc, "attributes", []) if isinstance(a, DocumentAttributeCustomEmoji)), None)
+                if attr:
+                    result[doc.id] = attr.alt
+        return result
+
+    def custom_emoji_pack(self, name: str) -> dict:
+        """List an existing emoji pack with IDs serialized as strings (JavaScript-safe)."""
+        from telethon.tl.functions.messages import GetStickerSetRequest
+        from telethon.tl.types import InputStickerSetShortName, DocumentAttributeCustomEmoji
+
+        self._connect()
+        name = re.sub(r"^https?://t\.me/addemoji/", "", name.strip()).strip("/")
+        pack = self._run(self._client(GetStickerSetRequest(InputStickerSetShortName(name), 0)))
+        if not pack.set.emojis:
+            raise ValueError("That pack is not a custom emoji pack.")
+        items = []
+        for index, doc in enumerate(pack.documents, 1):
+            attr = next((a for a in getattr(doc, "attributes", []) if isinstance(a, DocumentAttributeCustomEmoji)), None)
+            if attr:
+                items.append({"index": index, "document_id": str(doc.id), "emoji": attr.alt})
+        return {"short_name": pack.set.short_name, "title": pack.set.title, "items": items}
+
+    def publish_message(self, entity: Any, text: str, entities: list, link_preview: bool, random_id: int) -> dict:
+        """Send one formatted channel post using the supplied stable Telegram random_id."""
+        from telethon import utils
+        from telethon.tl.functions.messages import SendMessageRequest
+        from telethon.tl.types import UpdateMessageID, UpdateNewChannelMessage, UpdateShortSentMessage
+
+        async def send():
+            peer = await self._client.get_input_entity(entity)
+            response = await self._client(SendMessageRequest(
+                peer=peer, message=text, entities=entities, no_webpage=not link_preview, random_id=random_id))
+            if isinstance(response, UpdateShortSentMessage):
+                return response.id, response.date
+            updates = getattr(response, "updates", [])
+            ident = next((u.id for u in updates if isinstance(u, UpdateMessageID) and u.random_id == random_id), None)
+            msg = next((u.message for u in updates if isinstance(u, UpdateNewChannelMessage)
+                        and (ident is None or u.message.id == ident)), None)
+            if ident is None and msg is None:
+                raise RuntimeError("Telegram accepted the request but the message ID could not be confirmed.")
+            return ident or msg.id, msg.date if msg else datetime.now().astimezone()
+
+        ident, date = self._run(send())
+        username = getattr(entity, "username", None)
+        link = f"https://t.me/{username}/{ident}" if username else f"https://t.me/c/{entity.id}/{ident}"
+        return {"message_id": ident, "url": link, "date": date.isoformat(), "channel_id": str(utils.get_peer_id(entity))}
+
     def forward(self, entity: Any, from_entity: Any, ids: List[int], drop_author: bool = False, drop_captions: bool = False) -> List[int]:
         from telethon.errors import RPCError
 

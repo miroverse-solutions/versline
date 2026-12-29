@@ -499,3 +499,57 @@ def notes_write(p: NotesWriteParams, ctx):
         ctx.log(warning, level="warning")
     return {"outputs": [str(x) for x in result.outputs], "written": result.written, "appended": result.appended,
             "ignored": result.ignored, "output_dir": str(out)}
+
+class EmojiPackParams(Params):
+    pack: str = F(..., en="Custom emoji pack", fa="پک ایموجی اختصاصی",
+                  help_en="Telegram pack short name or t.me/addemoji link.", help_fa="نام کوتاه پک یا لینک t.me/addemoji.")
+    output: Optional[str] = F(None, en="Save mapping reference", fa="ذخیره فهرست شناسه‌ها", widget="output-file", accept=[".json"])
+    telegram_proxy: Optional[str] = _proxy_field()
+
+
+@tool("telegram.emoji_pack", category="telegram", params=EmojiPackParams, needs_llm=False,
+      title=tr("List custom emoji pack", "فهرست ایموجی‌های اختصاصی"),
+      description=tr("Read the stable document IDs of an existing custom emoji pack for publication profiles.",
+                     "شناسه‌های پایدار ایموجی‌های یک پک را برای تنظیم پروفایل انتشار بخوانید."))
+def emoji_pack(p: EmojiPackParams, ctx):
+    import json
+    from versline.services.channel_archive.sources.telegram import TelegramSource
+
+    source = TelegramSource(proxy=p.telegram_proxy)
+    try:
+        data = source.custom_emoji_pack(p.pack)
+    finally:
+        source.close()
+    if p.output:
+        path = Path(p.output).expanduser()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        ctx.artifact(path)
+    return data
+
+
+class PublishNoteParams(Params):
+    note: str = F(..., en="Markdown note", fa="یادداشت مارک‌داون", widget="file", accept=[".md"])
+    profile: str = F(..., en="Publication profile", fa="پروفایل انتشار", widget="file", accept=[".json"])
+    approval_key: Optional[str] = F(None, en="Approval key", fa="شناسه تأیید", advanced=True,
+                                    help_en="Leave empty for a preview. Use the preview's approval key to publish.",
+                                    help_fa="برای پیش‌نمایش خالی بگذارید؛ برای انتشار شناسه تأیید پیش‌نمایش را وارد کنید.")
+    telegram_proxy: Optional[str] = _proxy_field()
+
+
+@tool("telegram.publish_note", category="telegram", params=PublishNoteParams, needs_llm=False,
+      title=tr("Publish note to Telegram", "انتشار یادداشت در تلگرام"),
+      description=tr("Preview a Markdown note and publish it to the profile's channel using mapped custom emoji.",
+                     "پیش‌نمایش و انتشار یادداشت در کانال پروفایل همراه با ایموجی‌های اختصاصی."))
+def publish_note(p: PublishNoteParams, ctx):
+    from versline.services.channel_archive.sources.telegram import TelegramSource
+    from versline.services.telegram_publish import PublishProfile, publish_note as publish
+    from versline.userconfig import user_config_dir
+
+    profile = PublishProfile.load(Path(p.profile).expanduser())
+    source = TelegramSource(proxy=p.telegram_proxy)
+    try:
+        return publish(source, Path(p.note).expanduser(), profile, user_config_dir() / "telegram-publications.sqlite3",
+                       p.approval_key)
+    finally:
+        source.close()
