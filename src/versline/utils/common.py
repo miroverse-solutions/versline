@@ -4,6 +4,20 @@ from pathlib import Path
 from datetime import timedelta
 from difflib import SequenceMatcher
 from typing import Optional
+from tempfile import NamedTemporaryFile
+
+
+def atomic_write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(dir=path.parent, delete=False, mode="w", encoding="utf-8") as f:
+        tmp = Path(f.name)
+        try:
+            f.write(text)
+            f.close()  # Windows needs the temporary file closed before replacing it.
+            tmp.replace(path)
+        finally:
+            tmp.unlink(missing_ok=True)
+
 
 def format_duration(seconds: float) -> str:
     """Format seconds to HH:MM:SS"""

@@ -91,7 +91,7 @@ if not (len(sys.argv) > 1 and sys.argv[1] in _LIGHT_COMMANDS):
     from versline.commands import audio_index, transcribe, translate, qude, qualcode, slides, summarize, research, telegram
 
     app.add_typer(audio_index.app, name="audio-index", help="Create a timed Persian topic index from audio or a timed transcript.")
-    app.add_typer(transcribe.app, name="transcribe", help="[cyan]Convert audio/video to text[/cyan] using advanced LLMs.")
+    app.add_typer(transcribe.app, name="transcribe", help="[cyan]Convert audio/video to text[/cyan] with local TinyASR or remote models.")
     app.add_typer(translate.app, name="translate", help="[cyan]Translate text files[/cyan] to other languages.")
     app.add_typer(qude.app, name="qude", help="[cyan]Generate questions[/cyan] from documents (Flashcards, MCQs).")
     app.add_typer(qualcode.app, name="qualcode", help="[cyan]Run qualitative coding[/cyan] on markdown files.")
@@ -178,7 +178,7 @@ def main(
         apply_extra_body_option(extra_body)
 
     configure_logging(verbose)
-    if ctx.invoked_subcommand not in ("update", "init", "config", "bridge", "harness"):
+    if ctx.invoked_subcommand not in ("update", "init", "config", "bridge", "harness", "transcribe"):
         setup.maybe_notify_update()
 
 def configure_logging(verbose: bool):

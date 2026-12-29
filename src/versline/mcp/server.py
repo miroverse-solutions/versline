@@ -103,7 +103,7 @@ def _build_llm_args(
 
 @mcp.tool(
     name="transcribe",
-    description="Transcribe an audio/video file to text using LLMs. Supports local paths and URLs.",
+    description="Transcribe audio/video. Use model=tinyasr for local timed text, or timestamp_model=tinyasr for timing only. languages accepts fa,ar,en.",
 )
 def transcribe(
     file_path: str,
@@ -117,6 +117,8 @@ def transcribe(
     json_output: bool = False,
     note: Optional[str] = None,
     timestamped: bool = False,
+    timestamp_model: Optional[str] = None,
+    languages: Optional[str] = None,
     audio_index: bool = False,
     index_note: Optional[str] = None,
     index_model: Optional[str] = None,
@@ -133,6 +135,10 @@ def transcribe(
         cmd += ["--note", note]
     if timestamped:
         cmd.append("--timestamped")
+    if timestamp_model:
+        cmd += ["--timestamp-model", timestamp_model]
+    if languages:
+        cmd += ["--languages", languages]
     if audio_index:
         cmd.append("--audio-index")
         if index_note:
