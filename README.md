@@ -13,7 +13,7 @@
 - 🗂️ **سازمان‌دهی هارد و آرشیو بزرگ**: فهرست کامل، پیدا کردن تکراری‌ها و ساخت ساختار مرتب با قاعده؛ بدون پاک کردن چیزی و بدون کلید API
 - ❓ ساخت **سؤال و فلش‌کارت**، 🎞️ ساخت **اسلاید**، 🧩 **کدگذاری کیفی** و 🎓 **نگارش فصل یافته‌ها**
 
-> برای استفاده به یک **کلید API** از یکی از این سرویس‌ها نیاز دارید: Google (Gemini)، OpenAI، OpenRouter یا AvalAI.
+> برای کارهای هوش مصنوعی از حساب CLI خود در Codex، Claude Code، Antigravity یا OpenCode یا از کلید API سرویس‌های فعلی استفاده کنید. هزینه و سهمیه به حساب و مدل انتخابی بستگی دارد.
 
 ---
 
@@ -51,14 +51,20 @@ versline --version
 versline init
 ```
 
-برنامه از شما می‌پرسد:
+ابتدا مسیر اصلی و در صورت نیاز مسیر جداگانهٔ صوت و تصویر را انتخاب کنید. در حالت `api` برنامه سرویس، کلید، مدل و پروکسی را می‌پرسد. برای هارنس‌ها ابتدا CLI را نصب کنید و در خود آن وارد حساب شوید. برای دیدن تنظیمات ذخیره‌شده از `versline config` استفاده کنید.
 
-1. از کدام سرویس استفاده می‌کنید؟ (Google، OpenAI، OpenRouter، AvalAI یا سازگار با OpenAI)
-2. کلید API شما چیست؟ (هنگام تایپ دیده نمی‌شود)
-3. کدام مدل؟ (می‌توانید فقط Enter بزنید تا مدل پیشنهادی انتخاب شود)
-4. پروکسی دارید؟ (اختیاری، مثلاً `socks5://127.0.0.1:10808`)
+### استفاده از هارنس‌ها
 
-تنظیمات شما ذخیره می‌شود و دیگر لازم نیست دوباره وارد کنید. برای دیدن آن‌ها: `versline config`
+```sh
+versline harness list
+versline harness doctor
+versline translate book.pdf --lang Persian --harness claude
+versline summarize article.md --harness codex
+versline transcribe lecture.mp3 --audio-harness antigravity
+versline telegram archive @channel --summary --harness codex --audio-harness antigravity
+```
+
+در صورت خطای هارنس، ورس‌لاین خودکار به API نمی‌رود. برای انتخاب صریح API از `--harness api` و برای صوت از `--audio-harness api` استفاده کنید. پشتیبانی از صوت مستقیم به نسخه و مدل Antigravity وابسته است. [راهنمای تنظیم هارنس‌ها](docs/fa/configuration.md#harnesses)
 
 ---
 
@@ -152,7 +158,8 @@ versline update
 
 | دستور | کار |
 | :--- | :--- |
-| `versline init` | تنظیم اولیه (سرویس و کلید API) |
+| `versline init` | انتخاب هارنس یا تنظیم اتصال API |
+| `versline harness list` و `versline harness doctor` | بررسی نصب و آمادگی CLIها |
 | `versline config` | نمایش تنظیمات ذخیره‌شده |
 | `versline update` | به‌روزرسانی برنامه |
 | `versline transcribe` | صوت/ویدیو ← متن |

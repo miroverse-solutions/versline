@@ -29,7 +29,12 @@ def cache_dir() -> Path:
         base = Path(os.getenv("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "versline"
     else:
         base = Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache") / "versline"
+    from versline.config import settings
+
     path = base / "transcripts"
+    if settings.llm.route("audio") != "api":
+        route = settings.llm.label("audio")
+        path /= hashlib.sha256(route.encode()).hexdigest()[:16]
     path.mkdir(parents=True, exist_ok=True)
     return path
 
@@ -202,7 +207,7 @@ def get_or_transcribe(
         segments=[{"start": float(s["start"]), "end": float(s["end"]), "text": str(s["text"])} for s in segments],
         duration=duration,
         words=words,
-        model=settings.llm.model,
+        model=settings.llm.label("audio"),
         timestamp_method=method,
         skipped_ranges=skipped,
         approximate=approximate,

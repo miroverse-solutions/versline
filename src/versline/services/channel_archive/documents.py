@@ -168,11 +168,15 @@ class OcrReader:
             except (json.JSONDecodeError, OSError):
                 self._data = {}
 
+    def _key(self, digest: str) -> str:
+        from versline.config import settings
+        return f"{digest}:{settings.llm.label('image')}" if settings.llm.route("image") != "api" else digest
+
     def cached(self, digest: str, page: int) -> Optional[str]:
         key = f"{digest}:{page}"
         if self.force and key not in self._fresh:
             return None
-        return self._data.get(digest, {}).get(str(page))
+        return self._data.get(self._key(digest), {}).get(str(page))
 
     def read(self, digest: str, page: int, render: Callable[[], Path]) -> str:
         hit = self.cached(digest, page)
@@ -180,7 +184,7 @@ class OcrReader:
             return hit
         image = render()
         text = strip_chatter(self.llm.generate_with_image(load_prompt(OCR_PROMPT), image))
-        self._data.setdefault(digest, {})[str(page)] = text
+        self._data.setdefault(self._key(digest), {})[str(page)] = text
         self._fresh.add(f"{digest}:{page}")
         self._save()
         return text

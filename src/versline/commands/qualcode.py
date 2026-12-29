@@ -79,7 +79,7 @@ def qualcode_file(
         raise typer.Exit()
 
     if model:
-        settings.llm.model = model
+        settings.llm.select_model(model, "text")
     if provider:
         settings.llm.provider = provider
     if api_key:
@@ -165,7 +165,7 @@ def qualcode_file(
             print_cost_report(coder.tracker, api_key=settings.llm.api_key)
 
         run_exports(produced, export, export_frontmatter, {
-            "type": "qualitative-coding", "model": settings.llm.model, "methods": methods,
+            "type": "qualitative-coding", "model": settings.llm.label("text"), "methods": methods,
         }, force=force)
 
     except typer.Exit:

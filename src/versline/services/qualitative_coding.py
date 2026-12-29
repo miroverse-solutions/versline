@@ -12,6 +12,7 @@ import pandas as pd
 
 from loguru import logger
 
+from versline.services import harnesses
 from versline.config import settings
 from versline.core.prompts import load_prompt
 from versline.services import ai
@@ -69,7 +70,9 @@ class QualitativeCoder:
         self.provider = (settings.llm.provider or "openai").lower()
         if self.provider == "google":
             self.provider = "gemini"
-        self.model = settings.llm.model
+        self.model = settings.llm.label()
+        if harnesses.active():
+            self.provider = settings.llm.route()
 
         self.schema_prompt = load_prompt("qual_schema_prompt.md")
         self.method_prompts = {
@@ -661,6 +664,10 @@ class QualitativeCoder:
         return ai.configure_openai(llm_settings)
 
     def _request_llm_json_object(self, prompt: str, system_message: str, fallback: Dict[str, Any]) -> Dict[str, Any]:
+        if harnesses.active():
+            result = harnesses.generate(system_message + "\n" + prompt, self.tracker,
+                                        validate=lambda data: isinstance(data, dict) and bool(data))
+            return json.loads(result)
         if self.provider == "gemini":
             client = ai.configure_gemini(settings.llm)
             if client is None:

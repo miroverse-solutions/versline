@@ -49,7 +49,7 @@ def align_audio(source, transcriber, *, text=None, skipped=None, timestamp_model
         raise RuntimeError(f"Timestamping failed: {exc}. Configure a timestamp model or use --allow-approximate.") from exc
     transcript = from_data(data)
     transcript.source = source.name
-    transcript.model = settings.llm.model
+    transcript.model = settings.llm.label("audio")
     transcript.duration = data.get("native_duration")
     transcript.native_language = data.get("native_language")
     transcript.skipped_ranges = skipped or []
@@ -59,8 +59,8 @@ def align_audio(source, transcriber, *, text=None, skipped=None, timestamp_model
 
 def write_index(transcript, target, tracker, *, note=None, prompt_file=None, model=None, force=False,
                 allow_approximate=False, progress=logger.info, notices=None):
-    model = model or settings.llm.model
-    if any(key in model.lower().split("/")[-1] for key in AudioTranscriber._STT_MODEL_KEYS):
+    model = model or (settings.llm.model if settings.llm.route() == "api" else settings.llm.cli_model())
+    if model and any(key in model.lower().split("/")[-1] for key in AudioTranscriber._STT_MODEL_KEYS):
         raise ValueError("Choose a text model for indexing (--index-model on transcribe, --model on audio-index).")
     if transcript.approximate and allow_approximate and notices is not None:
         notices.append({"kind": "approximate", "output": str(target), "message": "Audio index timestamps are approximate."})
@@ -69,7 +69,7 @@ def write_index(transcript, target, tracker, *, note=None, prompt_file=None, mod
         raise ValueError("The index prompt file is empty")
     entries = generate_index(
         TextLLM(tracker, model=model), transcript, note=note, prompt=prompt, allow_approximate=allow_approximate,
-        cache=transcript_cache.cache_dir() / "indexes", model_key=f"{settings.llm.provider}/{model}",
+        cache=transcript_cache.cache_dir() / "indexes", model_key=f"{settings.llm.provider}/{settings.llm.label(model=model)}",
         force=force, progress=progress,
     )
     atomic_write(target, render(entries, markdown=target.suffix.lower() != ".txt"))

@@ -22,6 +22,7 @@ import jdatetime
 from loguru import logger
 
 from versline.config import settings
+from versline.services.harnesses import HarnessError
 from versline.core.prompts import load_prompt
 from versline.services.channel_archive import obsidian
 from versline.services.channel_archive.documents import read_document, strip_chatter  # noqa: F401 (re-exported)
@@ -142,11 +143,18 @@ class TaqrirCache:
                 logger.warning(f"Ignoring unreadable cache {path}")
 
     def media(self, post_id: int, index: int) -> Optional[str]:
-        return self.data["media"].get(f"{post_id}:{index}", {}).get("text")
+        cached = self.data["media"].get(f"{post_id}:{index}", {})
+        if cached and cached.get("model") != self.media_model(cached.get("kind")):
+            return None
+        return cached.get("text")
+
+    @staticmethod
+    def media_model(kind):
+        return settings.llm.label("image" if kind in ("photo", "document") else "audio")
 
     def put_media(self, post_id: int, index: int, item: MediaItem, text: str) -> None:
         self.data["media"][f"{post_id}:{index}"] = {
-            "kind": item.kind, "file_name": item.file_name, "text": text, "model": settings.llm.model,
+            "kind": item.kind, "file_name": item.file_name, "text": text, "model": self.media_model(item.kind),
         }
         self.save()
 
@@ -383,6 +391,8 @@ class DiscussionBuilder:
             temp_files: List[Path] = []
             try:
                 text = self._extract_item(post, index, item, temp_files)
+            except HarnessError:
+                raise
             except Exception as exc:  # one unreadable file must not sink the whole taqrir
                 logger.warning(f"Message {post.id}: could not read {item.kind}: {exc}")
                 result.errors.append(f"#{post.id} {item.kind}{' ' + item.file_name if item.file_name else ''}: {exc}")
@@ -438,7 +448,7 @@ class DiscussionBuilder:
             for i, piece in enumerate(pieces, 1):
                 prompt = load_prompt("telegram_taqrir_notes_prompt.md").format(
                     text=piece, part=i, parts=len(pieces), **variables)
-                key = _hash(prompt, settings.llm.provider or "", settings.llm.model or "")
+                key = _hash(prompt, settings.llm.provider or "", settings.llm.label() or "")
                 cached = None if self.options.force else cache.notes(key)
                 if cached is not None:
                     result.cached_notes += 1
@@ -523,7 +533,7 @@ class DiscussionBuilder:
             "documents": result.counts.get("document") or None,
             "images": result.counts.get("photo") or None,
             "style": self.options.style,
-            "taqrir_model": settings.llm.model if sections else None,
+            "taqrir_model": settings.llm.label() if sections else None,
             "generated_at": datetime.now().astimezone(),
             "tags": ["telegram", "taqrir"],
         }

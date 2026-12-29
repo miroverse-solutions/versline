@@ -9,6 +9,7 @@ from typing import Any, Callable, Dict, List, Optional, Protocol
 
 from loguru import logger
 
+from versline.services.harnesses import HarnessError
 from versline.config import settings
 from versline.core.prompts import load_prompt
 from versline.services import media as media_utils
@@ -172,7 +173,7 @@ class TranscribeStep:
         else:
             record.sections["transcript"] = "\n\n".join(f"### {i}\n\n{t}" for i, t in enumerate(texts, 1))
         record.frontmatter["transcribed"] = True
-        record.frontmatter["transcription_model"] = settings.llm.model
+        record.frontmatter["transcription_model"] = settings.llm.label("audio")
 
 
 def _language_instruction(ctx: StepContext) -> str:
@@ -205,7 +206,7 @@ class SummaryStep:
         prompt = load_prompt("channel_summary_prompt.md").format(text=content, language_instruction=_language_instruction(ctx))
         summary = ctx.text_llm.generate(prompt)
         record.sections = {"summary": summary, **record.sections}
-        record.frontmatter["summary_model"] = settings.llm.model
+        record.frontmatter["summary_model"] = settings.llm.label()
 
 
 def taqrir_prompt(text: str, language_instruction: str, instruction: Optional[str] = None,
@@ -239,7 +240,7 @@ class TaqrirStep:
         ctx.progress(f"Writing taqrir for post {post.id}…")
         prompt = taqrir_prompt(source, _language_instruction(ctx), prompt_file=prompt_file)
         record.sections["taqrir"] = ctx.text_llm.generate(prompt)
-        record.frontmatter["taqrir_model"] = settings.llm.model
+        record.frontmatter["taqrir_model"] = settings.llm.label()
 
 
 class DocumentStep:
@@ -293,7 +294,7 @@ class DocumentStep:
                     channel=ctx.channel, post=post, item=item, file_name=file_name, post_note=post_note,
                     post_title=record.frontmatter.get("title"), source_file=source_file,
                 )
-            except (KeyboardInterrupt, MissingAPIKeyError):
+            except (KeyboardInterrupt, MissingAPIKeyError, HarnessError):
                 raise
             except Exception as exc:
                 logger.warning(f"Post {post.id}: could not convert {file_name}: {exc}")

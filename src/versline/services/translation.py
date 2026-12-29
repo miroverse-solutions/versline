@@ -4,7 +4,7 @@ from pathlib import Path
 from loguru import logger
 from versline.core.constants import configured_max_retries
 from versline.config import settings
-from versline.services import ai
+from versline.services import ai, harnesses
 from versline.services.ai import track_openai_usage
 from versline.core.prompts import load_prompt
 from versline.services.pricing import TokenTracker
@@ -86,6 +86,8 @@ class TextTranslator:
         if self.user_note:
             prompt = prompt + f"\n\n---\n\n**Additional instructions from user:**\n{self.user_note}"
         
+        if harnesses.active():
+            return harnesses.generate(prompt, self.tracker)
         max_retries = max_retries or configured_max_retries()
         for attempt in range(max_retries):
             try:
@@ -162,14 +164,15 @@ class TextTranslator:
         if not text.strip():
             raise ValueError("Input file is empty after text extraction.")
 
-        chunks = self.split_text(text)
+        chunks = self.split_text(text) if not harnesses.active() else harnesses.document_parts(text)
 
         translated_chunks = []
         total = len(chunks)
 
         resume = ChunkResume(
             "translate", file_path, text,
-            [target_language, settings.llm.provider, settings.llm.model, self.user_note],
+            [target_language, settings.llm.provider, settings.llm.label(), self.user_note,
+             *([settings.llm.harness_max_chars] if harnesses.active() else [])],
         )
         if force:
             resume.clear()

@@ -8,6 +8,7 @@ import mimetypes
 import re
 from pathlib import Path
 from loguru import logger
+from versline.services import harnesses
 from versline.core.constants import configured_max_retries
 from versline.config import settings
 from versline.services import ai
@@ -136,6 +137,7 @@ def _work_dir_for(file_path: str) -> Path:
 
 class AudioTranscriber:
     def __init__(self, user_note: str | None = None):
+        self.json_output = False
         self.tracker = TokenTracker()
         self.user_note = user_note
         # Time ranges left out of the last transcribed file because every model blocked them.
@@ -414,6 +416,13 @@ class AudioTranscriber:
             return []
 
     def transcribe_chunk_with_retry(self, model_name, audio_path, prompt, max_retries=None):
+        if harnesses.active("audio"):
+            def valid(data):
+                return (isinstance(data, dict) and isinstance(data.get("text"), str)
+                        and isinstance(data.get("segments"), list))
+
+            return harnesses.generate(prompt, self.tracker, kind="audio", attachment=audio_path,
+                                      validate=valid if self.json_output else None)
         chunk_name = Path(audio_path).name
         max_retries = max_retries or configured_max_retries()
         for attempt in range(max_retries):
@@ -1049,6 +1058,18 @@ class AudioTranscriber:
                        native_timestamps_only=False, force=False, keep_native_segments=False):
         """Align an existing transcript without running or changing the main transcription."""
 
+        if harnesses.active("audio") and not settings.transcription.timestamp_provider:
+            if not native_timestamps_only:
+                from versline.services.transcript_cache import approximate_segments
+
+                duration = media.get_audio_duration(str(file_path))
+                logger.warning("No explicit STT provider. Estimating times from text position.")
+                return {"text": full_text, "segments": approximate_segments(full_text, duration),
+                        "timestamp_method": "approximate", "approximate": True, "native_duration": duration}
+            raise harnesses.HarnessError(
+                "Native timestamps require an explicit --timestamp-provider and STT credentials. "
+                "Use plain transcription or an existing timed transcript otherwise."
+            )
         tm = timestamp_model or self.default_timestamp_model()
         ts_chunk_sec = 30
         ts_overlap = 3
@@ -1193,6 +1214,13 @@ class AudioTranscriber:
         work_dir.mkdir(parents=True, exist_ok=True)
         temp_dir = work_dir / "temp_chunks"
         progress_file = work_dir / "progress.json"
+        if harnesses.active("audio"):
+            media_key = f"{chunk_length}-{overlap}-{compress_kbps or 0}"
+            temp_dir = work_dir / f"temp_chunks-{media_key}"
+            signature = [settings.llm.label("audio"), self.transcription_prompt, self.user_note,
+                         media_key, self.json_output]
+            key = hashlib.sha256(json.dumps(signature).encode()).hexdigest()[:16]
+            progress_file = work_dir / f"progress-{key}.json"
 
         if reuse_only:
             # --reuse-transcript keeps the cached transcript; --force then only resets the timestamp caches.

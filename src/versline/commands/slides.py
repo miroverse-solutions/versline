@@ -122,7 +122,7 @@ def generate_slides(
         use_impress = False
 
     if model:
-        settings.llm.model = model
+        settings.llm.select_model(model, "text")
     if provider:
         settings.llm.provider = provider
     if api_key:
@@ -143,7 +143,7 @@ def generate_slides(
 
     generator = MarkdownSlideDeckGenerator(
         provider=settings.llm.provider,
-        model=settings.llm.model,
+        model=settings.llm.label("text"),
         api_key=settings.llm.api_key,
         api_endpoint=settings.llm.api_endpoint,
         proxy=settings.llm.proxy,

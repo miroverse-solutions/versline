@@ -320,7 +320,7 @@ def write_research_section(
             raise typer.BadParameter("--revision-history-file does not exist")
 
     if model:
-        settings.llm.model = model
+        settings.llm.select_model(model, "text")
     if provider:
         settings.llm.provider = provider
     if api_key:
@@ -417,7 +417,7 @@ def write_research_section(
         raise typer.Exit(code=1)
 
     run_exports([out_path], export, export_frontmatter, {
-        "type": "research", "section": section, "stage": stage, "model": settings.llm.model,
+        "type": "research", "section": section, "stage": stage, "model": settings.llm.label("text"),
     }, force=True)
 
 

@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Optional
 
 from loguru import logger
+from versline.services import harnesses
 from versline.core.constants import configured_max_retries
 
 from versline.config import settings
@@ -223,6 +224,8 @@ class TextSummarizer:
         if self.user_note:
             prompt = prompt + f"\n\n---\n\n**Additional instructions from user:**\n{self.user_note}"
 
+        if harnesses.active():
+            return harnesses.generate(prompt, self.tracker)
         max_retries = max_retries or configured_max_retries()
         for attempt in range(max_retries):
             try:
@@ -311,6 +314,8 @@ class TextSummarizer:
         if self.user_note:
             prompt = prompt + f"\n\n---\n\n**Additional instructions from user:**\n{self.user_note}"
         provider = (settings.llm.provider or "google").lower()
+        if harnesses.active():
+            return harnesses.generate(prompt, self.tracker)
         logger.debug("Didactic analysis phase — sending full document for blueprint")
 
         if provider == "google":
@@ -357,6 +362,8 @@ class TextSummarizer:
             instruction = instruction + f"\n\n---\n\n**Additional instructions from user:**\n{self.user_note}"
 
         provider = (settings.llm.provider or "google").lower()
+        if harnesses.active():
+            return harnesses.generate(full_text + "\n\n" + instruction, self.tracker)
         logger.debug("Didactic generation phase — using prompt cache")
 
         if provider == "google":
@@ -440,7 +447,8 @@ class TextSummarizer:
         resume = ChunkResume(
             "summarize", file_path, text,
             [self.mode, self.output_lang, self.preserve_terms, self.compression,
-             settings.llm.provider, settings.llm.model, self.user_note],
+             settings.llm.provider, settings.llm.label(), self.user_note,
+             *([settings.llm.harness_max_chars] if harnesses.active() else [])],
         )
         if force:
             resume.clear()
@@ -450,7 +458,7 @@ class TextSummarizer:
 
     def _process_chunked(self, text: str, model_name: str, progress_callback, resume: Optional[ChunkResume] = None) -> str:
         """Standard chunked pipeline (default, non-didactic)."""
-        chunks = self.split_by_sections(text)
+        chunks = self.split_by_sections(text) if not harnesses.active() else harnesses.document_parts(text)
         total = len(chunks)
         results: list[str] = []
         done = resume.load() if resume else {}

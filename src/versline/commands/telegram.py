@@ -43,7 +43,7 @@ def _make_source(proxy: Optional[str] = None, web: bool = False):
 
 def _apply_llm_overrides(model, provider, api_key, api_endpoint, proxy, extra_body) -> None:
     if model:
-        settings.llm.model = model
+        settings.llm.select_model(model, "text")
     if provider:
         settings.llm.provider = provider
     if api_key:
@@ -79,11 +79,12 @@ def _type_set(types: Optional[str]):
     return type_set
 
 
-def _require_llm() -> None:
+def _require_llm(*kinds: str) -> None:
     from versline.services.ai import MissingAPIKeyError, require_api_key
 
     try:
-        require_api_key(settings.llm)
+        if any(settings.llm.route(k) == "api" for k in kinds):
+            require_api_key(settings.llm)
     except MissingAPIKeyError as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(1)
@@ -197,7 +198,14 @@ def archive(
 
     needs_llm = not dry_run and ((not files_only and (not no_transcribe or add_summary or add_taqrir)) or ocr)
     if needs_llm:
-        _require_llm()
+        kinds = []
+        if not files_only and not no_transcribe:
+            kinds.append("audio")
+        if not files_only and (add_summary or add_taqrir):
+            kinds.append("text")
+        if ocr:
+            kinds.append("image")
+        _require_llm(*kinds)
 
     source = _make_source(telegram_proxy, web=web)
     try:
@@ -226,7 +234,7 @@ def archive(
         if ocr and text_llm is not None:
             from versline.services.channel_archive.documents import OcrReader
 
-            ocr_reader = OcrReader(text_llm, max_pages=ocr_max_pages, force=force, model=settings.llm.model,
+            ocr_reader = OcrReader(text_llm, max_pages=ocr_max_pages, force=force, model=settings.llm.label("image"),
                                    all_pages=ocr_all)
 
         ctx = StepContext(
@@ -741,7 +749,7 @@ def taqrir(
     if since_dt is None and limit is None and not dry_run:
         console.print("[yellow]No --since given: the whole chat history will be read.[/yellow]")
     if not dry_run:
-        _require_llm()
+        _require_llm("text")
     instruction_text = resolve_text_input(instruction, str(instruction_file) if instruction_file else None, label="Instruction")
 
     source = _make_source(telegram_proxy)
@@ -857,7 +865,7 @@ def notes(
     from versline.services.transcription import AudioTranscriber
 
     _apply_llm_overrides(model, provider, api_key, api_endpoint, proxy, extra_body)
-    _require_llm()
+    _require_llm("text")
     options = NotesOptions(output_dir=output, temp_dir=Path(settings.temp_directory) / "telegram-notes",
                            lookback_days=lookback_days, limit=limit, max_size_mb=max_size,
                            max_ocr_pages=max_ocr_pages, reread=reread)

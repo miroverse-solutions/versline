@@ -71,6 +71,9 @@ def main(
     if extra_body:
         apply_extra_body_option(extra_body)
 
+    from versline.config import settings
+    if model:
+        settings.llm.select_model(model)
     designer = QuestionDesigner(
         input_path=[str(p) for p in input_paths],
         output_dir=str(output_dir),
@@ -101,5 +104,5 @@ def main(
         designer.process()
 
     run_exports(designer.markdown_outputs, export, export_frontmatter, {
-        "type": f"questions ({question_type})", "model": model, "language": language,
+        "type": f"questions ({question_type})", "model": settings.llm.label(), "language": language,
     }, force=True)

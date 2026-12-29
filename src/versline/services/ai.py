@@ -4,6 +4,7 @@ import time
 import json
 from typing import Optional, List, Dict, Any, Tuple
 from loguru import logger
+from versline.services import harnesses
 from versline.core.constants import configured_max_retries
 import openai
 from pydantic import BaseModel
@@ -391,7 +392,7 @@ class AIClient:
             proxy=proxy_url
         )
         
-        self.client = self._initialize_client()
+        self.client = self._initialize_client() if not harnesses.active() else None
         
     def _initialize_client(self):
         if self.provider in ["gemini", "google"]:
@@ -416,6 +417,22 @@ class AIClient:
         
         full_prompt = f"{prompt}\n\nContext:\n{content}"
         
+        if harnesses.active():
+            def questions(data):
+                if isinstance(data, dict):
+                    return data.get("questions") or data.get("flashcards")
+                return data
+
+            def valid(data):
+                items = questions(data)
+                return isinstance(items, list) and bool(items) and all(
+                    isinstance(q, dict) and isinstance(q.get("question"), str) and q["question"].strip()
+                    and (q.get("answer") or q.get("correct_answer")) for q in items
+                )
+
+            raw = harnesses.generate(full_prompt, self.tracker, validate=valid)
+            return questions(json.loads(raw)), 0.0
+
         max_retries = max_retries or configured_max_retries()
         for attempt in range(max_retries):
             try:

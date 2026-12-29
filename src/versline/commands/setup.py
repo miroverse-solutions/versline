@@ -12,6 +12,8 @@ from rich.console import Console
 
 from versline import __version__
 from versline.userconfig import user_config_dir, user_env_path
+from versline.config import HARNESSES, harness_name
+from versline.userenv import write_env
 
 console = Console()
 
@@ -23,11 +25,41 @@ from versline.userenv import read_env as _read_env  # noqa: E402
 
 
 def init_command():
-    """Interactive first-time setup: choose a provider and save your API key."""
+    """Interactive first-time setup: select an API provider or local CLI."""
     path = user_env_path()
     values = _read_env(path)
 
     console.print(f"[bold]Versline setup[/bold]  (settings file: {path})")
+
+    raw = typer.prompt(f"Backend ({', '.join(HARNESSES)})", default=values.get("VERSLINE_LLM_HARNESS", "api"))
+    try:
+        name = harness_name(raw)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    if name != values.get("VERSLINE_LLM_HARNESS"):
+        values.pop("VERSLINE_LLM_HARNESS_MODEL", None)
+    values["VERSLINE_LLM_HARNESS"] = name
+    for kind in ("AUDIO", "IMAGE"):
+        key = f"VERSLINE_LLM_{kind}_HARNESS"
+        route = typer.prompt(f"{kind.lower()} backend (empty inherits primary)", default=values.get(key, ""))
+        if route != values.get(key):
+            values.pop(key + "_MODEL", None)
+        if route:
+            try:
+                values[key] = harness_name(route)
+            except ValueError as exc:
+                raise typer.BadParameter(str(exc)) from exc
+        else:
+            values.pop(key, None)
+    if name != "api":
+        model = typer.prompt("Model (empty uses CLI default)", default=values.get("VERSLINE_LLM_HARNESS_MODEL", ""))
+        if model:
+            values["VERSLINE_LLM_HARNESS_MODEL"] = model
+        else:
+            values.pop("VERSLINE_LLM_HARNESS_MODEL", None)
+        write_env(values, path)
+        typer.echo("Saved. Sign in with the selected CLI and run versline harness doctor.")
+        return
     provider = typer.prompt(
         f"Provider ({', '.join(PROVIDERS)})", default=values.get("VERSLINE_LLM_PROVIDER", "Google")
     )
@@ -53,8 +85,6 @@ def init_command():
         values["VERSLINE_LLM_PROXY"] = proxy
     else:
         values.pop("VERSLINE_LLM_PROXY", None)
-
-    from versline.userenv import write_env
 
     write_env(values, path)
     console.print("[green]Saved.[/green] You can now run, for example: versline transcribe FILE")

@@ -201,10 +201,13 @@ def _llm_payload(records: List[dict], units: List[Unit], recent: List[dict], pre
 
 def _ask_llm(llm, records, units, recent) -> Optional[dict]:
     from versline.services.audio_points import parse_json
+    from versline.services.harnesses import HarnessError
 
     prompt = load_prompt(PROMPT).replace("{payload}", _llm_payload(records, units, recent, preview=500))
     try:
         data = parse_json(llm.generate(prompt))
+    except HarnessError:
+        raise
     except Exception as exc:
         logger.warning(f"The model could not group the messages; grouping them by time instead: {exc}")
         return None

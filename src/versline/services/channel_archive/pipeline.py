@@ -8,6 +8,7 @@ from typing import Callable, List, Optional, Set, Tuple
 
 from loguru import logger
 
+from versline.services.harnesses import HarnessError
 from versline.config import settings
 
 from versline.services.ai import MissingAPIKeyError
@@ -292,7 +293,7 @@ class ChannelArchiver:
                     pass
             summary.done += 1
             logger.success(f"Post {post.id} → {rel_note.as_posix()}")
-        except (KeyboardInterrupt, MissingAPIKeyError):
+        except (KeyboardInterrupt, MissingAPIKeyError, HarnessError):
             # a missing key fails every post the same way, so stop the run instead
             raise
         except Exception as exc:
@@ -339,7 +340,7 @@ class ChannelArchiver:
             summary.errors.extend(record.work.get("document_errors", []))
             summary.done += 1
             logger.success(f"Post {post.id}: documents → {rel_note.as_posix()}")
-        except (KeyboardInterrupt, MissingAPIKeyError):
+        except (KeyboardInterrupt, MissingAPIKeyError, HarnessError):
             raise
         except Exception as exc:
             logger.error(f"Post {post.id}: adding documents failed: {exc}")
@@ -426,7 +427,7 @@ class ChannelArchiver:
                     note = self._file_note(channel, post, item, final, state, summary)
                     if note:
                         notes.append(note)
-        except (KeyboardInterrupt, MissingAPIKeyError):
+        except (KeyboardInterrupt, MissingAPIKeyError, HarnessError):
             raise
         except Exception as exc:
             logger.error(f"Post {post.id} failed: {exc}")
@@ -471,7 +472,7 @@ class ChannelArchiver:
                 temp_dir=self.ctx.temp_dir, channel=channel, post=post, item=item, file_name=path.name,
                 source_file=path.name,
             )
-        except (KeyboardInterrupt, MissingAPIKeyError):
+        except (KeyboardInterrupt, MissingAPIKeyError, HarnessError):
             raise
         except Exception as exc:
             logger.warning(f"Post {post.id}: could not convert {path.name}: {exc}")

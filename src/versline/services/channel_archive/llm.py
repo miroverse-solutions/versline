@@ -8,6 +8,7 @@ from typing import Callable
 
 from loguru import logger
 
+from versline.services import harnesses
 from versline.config import settings
 from versline.services import ai
 from versline.services.ai import track_openai_usage
@@ -33,6 +34,8 @@ class TextLLM:
         return ai.configure_openai(settings.llm)
 
     def _once(self, prompt: str) -> str:
+        if harnesses.active():
+            return harnesses.generate(prompt, self.tracker, model=self.model)
         provider = (settings.llm.provider or "google").lower()
         model = self.model or settings.llm.model
         if provider == "google":
@@ -51,6 +54,8 @@ class TextLLM:
         raise ValueError(f"Provider '{provider}' is not supported for text generation.")
 
     def _image_once(self, prompt: str, image_path: Path) -> str:
+        if harnesses.active("image"):
+            return harnesses.generate(prompt, self.tracker, kind="image", attachment=image_path)
         provider = (settings.llm.provider or "google").lower()
         model = settings.llm.model
         data = Path(image_path).read_bytes()
@@ -96,7 +101,7 @@ class TextLLM:
                 text = call().strip()
                 if text:
                     return text
-            except ai.MissingAPIKeyError:
+            except (ai.MissingAPIKeyError, harnesses.HarnessError):
                 raise
             except Exception as exc:
                 logger.warning(f"LLM call failed (attempt {attempt + 1}/{max_retries}): {exc}")

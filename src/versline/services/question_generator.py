@@ -1,5 +1,6 @@
 """Core logic for question generation."""
 
+import hashlib
 import os
 import json
 import logging
@@ -12,6 +13,7 @@ from rich.panel import Panel
 from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn
 from rich.table import Table
 
+from versline.services import harnesses
 from versline.core.constants import (
     DEFAULT_MODELS,
     COST_PER_MILLION_TOKENS_IRT_AVALAI,
@@ -78,9 +80,11 @@ class QuestionDesigner:
         resolved_provider = provider or settings.llm.provider or "openai"
         if resolved_provider.lower() == "google":
             resolved_provider = "gemini"
+        if resolved_provider.lower() == "openaicompatible":
+            resolved_provider = "custom"
         self.provider = AIProvider(resolved_provider.lower())
         
-        self.model = model or settings.llm.model
+        self.model = settings.llm.label(model=model)
         self.api_key = api_key or settings.llm.api_key
         self.base_url = base_url or settings.llm.api_endpoint
         self.proxy_url = proxy_url or settings.llm.proxy
@@ -105,6 +109,11 @@ class QuestionDesigner:
         
         # Initialize Cache
         self.cache_manager = CacheManager(self.output_dir, no_cache)
+        if harnesses.active():
+            key = hashlib.sha256(self.model.encode()).hexdigest()[:16]
+            self.cache_manager.cache_dir /= key
+            if not no_cache:
+                self.cache_manager.cache_dir.mkdir(parents=True, exist_ok=True)
         
         # Initialize AI Client
         self.client = AIClient(
@@ -365,6 +374,8 @@ class QuestionDesigner:
                     self.cache_manager.set(file_path, self.question_type.value, self.language, file_questions)
                     all_questions.extend(file_questions)
                     
+            except harnesses.HarnessError:
+                raise
             except Exception as e:
                 console.print(f"[red]Error processing {file_path.name}: {e}[/red]")
                 if self.debug:

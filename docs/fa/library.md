@@ -104,3 +104,19 @@ echo '{"params": {"inputs": ["lecture.pdf"], "output": "/notes/lecture_summary.m
 **Schema‌ی ابزارها** راهنمای رابط کاربری دارد تا هر برنامه‌ای بتواند برای هر ابزاری فرم بسازد: `x-label`/`x-help` (`{"en", "fa"}`)، `x-widget` (file، files، folder، textarea، secret، output-file، output-folder، date، tags)، `x-accept` (پسوندها)، `x-advanced`، `x-output` (الگوی پیش‌فرض خروجی مثل `{dir}/{stem}_summary_{mode}.md`) و `x-choices` (برچسب گزینه‌ها). ابزارهایی که `hidden` هستند ابزارهای داخلی‌اند (تنظیمات، ورود به تلگرام، به‌روزرسانی) و در فهرست عمومی ابزارها نمی‌آیند.
 
 **افزودن ابزار:** در `src/versline/bridge/tools/` یک مدل `Params` با فیلدهای `F(...)` تعریف کنید، یک تابع را با `@tool(...)` علامت بزنید و دستور خط فرمان را با `run_command(ctx, "versline.commands.x", "func", outputs=[...], **options)` صدا بزنید. سپس ماژول را در `tools/__init__.py` import کنید. تست `tests/test_bridge.py` بررسی می‌کند که هر گزینه‌ای که فرستاده می‌شود در خود دستور وجود داشته باشد.
+
+## هارنس‌ها
+
+ابزارهای مدل در MCP گزینه‌های اختیاری `harness`، `audio_harness` و `image_harness` دارند. در Bridge این گزینه‌ها را زیر `llm` بفرستید. سرویس‌های پایتون از تنظیمات مشترک پیروی می‌کنند. [راهنما](configuration.md#harnesses)
+
+```python
+from versline import settings, TextTranslator
+
+settings.llm.select("text", "codex")
+settings.llm.select("audio", "antigravity")
+print(TextTranslator().process_file("notes.md", target_language="English"))
+```
+
+```json
+{"llm":{"harness":"codex","audio_harness":"antigravity"},"params":{"text":"Hello","target_lang":"Persian"}}
+```

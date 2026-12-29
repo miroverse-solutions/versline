@@ -20,6 +20,8 @@ from typing import Any, Callable, Dict, Optional
 
 from loguru import logger
 
+from versline.services.harnesses import HarnessError
+
 from versline.services.channel_archive.documents import (
     CONVERTIBLE_EXTS,
     IMAGE_EXTS,
@@ -128,6 +130,8 @@ class Extractor:
                 record["extracted"] = _PAGE_MARKER_RE.sub("", result.text).strip()
                 if result.warnings and not record["extracted"]:
                     record["error"] = "; ".join(result.warnings)
+        except HarnessError:
+            raise
         except Exception as exc:
             logger.warning(f"Could not read the file of message {msg.id}: {exc}")
             record["error"] = str(exc)

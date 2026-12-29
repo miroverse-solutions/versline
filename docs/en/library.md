@@ -104,3 +104,19 @@ echo '{"params": {"inputs": ["lecture.pdf"], "output": "/notes/lecture_summary.m
 **Tool schemas** carry UI hints, so a client can render a form for any tool: `x-label`/`x-help` (`{"en", "fa"}`), `x-widget` (file, files, folder, textarea, secret, output-file, output-folder, date, tags), `x-accept` (extensions), `x-advanced`, `x-output` (default output pattern such as `{dir}/{stem}_summary_{mode}.md`) and `x-choices` (enum labels). Tools marked `hidden` are internal helpers (settings, Telegram login, updates) and don't belong in a generic tool list.
 
 **Adding a tool:** in `src/versline/bridge/tools/`, define a `Params` model with `F(...)` fields, decorate a function with `@tool(...)`, and call the CLI command through `run_command(ctx, "versline.commands.x", "func", outputs=[...], **options)`. Import the module in `tools/__init__.py`. `tests/test_bridge.py` checks that every option passed exists on the command.
+
+## CLI agents
+
+MCP tools that use models accept optional `harness`, `audio_harness` and `image_harness` arguments. Pass these under `llm` in a Bridge request. Python services follow the shared settings. See [configuration](configuration.md#harnesses).
+
+```python
+from versline import settings, TextTranslator
+
+settings.llm.select("text", "codex")
+settings.llm.select("audio", "antigravity")
+print(TextTranslator().process_file("notes.md", target_language="English"))
+```
+
+```json
+{"llm":{"harness":"codex","audio_harness":"antigravity"},"params":{"text":"Hello","target_lang":"Persian"}}
+```

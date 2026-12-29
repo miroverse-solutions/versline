@@ -128,7 +128,7 @@ def summarize_file(
         raise typer.Exit(code=1)
 
     if model:
-        settings.llm.model = model
+        settings.llm.select_model(model, "text")
     if provider:
         settings.llm.provider = provider
     if api_key:
@@ -204,7 +204,7 @@ def summarize_file(
         print_cost_report(summarizer.tracker, api_key=settings.llm.api_key)
 
     run_exports(produced, export, export_frontmatter, {
-        "type": "summary", "mode": mode, "model": settings.llm.model,
+        "type": "summary", "mode": mode, "model": settings.llm.label("text"),
         "compression": f"{compression}%" if compression else None,
     }, force=force)
 

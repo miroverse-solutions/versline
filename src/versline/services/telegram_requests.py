@@ -20,6 +20,7 @@ from typing import Any, Callable, Dict, List, Optional
 from loguru import logger
 
 from versline.core.prompts import load_prompt
+from versline.services.harnesses import HarnessError
 from versline.services import transcript_cache
 from versline.services.audio_points import (
     append_section,
@@ -79,6 +80,8 @@ def classify(llm, text: str) -> dict:
         if mode in ("taqrir", "find"):
             query = str(data.get("query") or "").strip() or text.strip()
             return {"mode": mode, "query": query, "instruction": str(data.get("instruction") or "").strip()}
+    except HarnessError:
+        raise
     except Exception as exc:
         logger.warning(f"Could not classify the request, guessing from its words: {exc}")
     lowered = text.lower()

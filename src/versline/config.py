@@ -89,7 +89,61 @@ class TranscriptionSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix='VERSLINE_TRANSCRIPTION_', env_file='.env', extra='ignore')
 
 
+HARNESSES = ("api", "antigravity", "claude", "codex", "opencode")
+
+
+def harness_name(value: str) -> str:
+    if not isinstance(value, str):
+        raise ValueError("Expected a CLI harness name.")
+    name = value.strip().lower()
+    if name not in HARNESSES:
+        raise ValueError(f"Unknown harness {value!r}. Choose from {', '.join(HARNESSES)}.")
+    return name
+
+
 class LLMSettings(BaseSettings):
+    harness: str = "api"
+    audio_harness: Optional[str] = None
+    image_harness: Optional[str] = None
+    harness_model: Optional[str] = None
+    audio_harness_model: Optional[str] = None
+    image_harness_model: Optional[str] = None
+    harness_timeout: int = Field(default=600, ge=1)
+    harness_concurrency: int = Field(default=1, ge=1, le=16)
+    harness_max_chars: int = Field(default=32000, ge=1000)
+
+    def route(self, kind: str = "text") -> str:
+        override = getattr(self, f"{kind}_harness", None)
+        return harness_name(override or self.harness)
+
+    def select(self, kind: str, value: str) -> None:
+        name = harness_name(value)
+        prefix = "" if kind == "text" else f"{kind}_"
+        if self.route(kind) != name:
+            setattr(self, prefix + "harness_model", None)
+        setattr(self, prefix + "harness", name)
+
+    def select_model(self, model: str, kind: str = "text") -> None:
+        if self.route(kind) == "api":
+            self.model = model
+        elif kind == "text":
+            self.harness_model = model
+        else:
+            setattr(self, f"{kind}_harness_model", model)
+
+    def cli_model(self, kind: str = "text") -> Optional[str]:
+        if kind != "text":
+            value = getattr(self, f"{kind}_harness_model")
+            if value or self.route(kind) != self.route():
+                return value
+        return self.harness_model
+
+    def label(self, kind: str = "text", model: Optional[str] = None) -> str:
+        name = self.route(kind)
+        if name == "api":
+            return model or self.model
+        return f"{name}/{model or self.cli_model(kind) or 'default'}"
+
     provider: str = Field(default="Google", description="LLM Provider (Google, OpenAI, OpenRouter, AvalAI, OpenAICompatible)")
     api_key: Optional[str] = Field(default=None, description="API Key for LLM")
     model: str = Field(default="gemini-2.0-flash", description="LLM Model")

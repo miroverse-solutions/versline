@@ -9,6 +9,7 @@ from typing import Any, Dict, Optional
 
 from loguru import logger
 
+from versline.services import harnesses
 from versline.config import settings
 from versline.core.prompts import load_prompt
 from versline.services import ai
@@ -1651,6 +1652,8 @@ class MarkdownSlideDeckGenerator:
         return str(completion.choices[0].message.content or "")
 
     def _request_generation(self, prompt: str, max_retries: int = 3) -> str:
+        if harnesses.active():
+            return harnesses.generate(prompt, self.tracker)
         provider = self._resolve_provider_name()
 
         for attempt in range(max_retries):

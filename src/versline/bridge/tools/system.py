@@ -9,9 +9,12 @@ from typing import Dict, Optional
 
 from versline.bridge.adapter import run_command
 from versline.bridge.registry import F, Params, tool, tr
+from versline.config import HARNESSES, harness_name
 
 # Keys a client may write. Anything else in config.env is left alone.
+HARNESS_KEYS = ("VERSLINE_LLM_HARNESS", "VERSLINE_LLM_AUDIO_HARNESS", "VERSLINE_LLM_IMAGE_HARNESS")
 WRITABLE_KEYS = {
+    *HARNESS_KEYS, *(key + "_MODEL" for key in HARNESS_KEYS),
     "VERSLINE_LLM_PROVIDER", "VERSLINE_LLM_API_KEY", "VERSLINE_LLM_MODEL", "VERSLINE_LLM_API_ENDPOINT",
     "VERSLINE_LLM_PROXY", "VERSLINE_TELEGRAM_PROXY", "VERSLINE_TRANSCRIPTION_TIMESTAMP_MODEL",
     "VERSLINE_TRANSCRIPTION_TIMESTAMP_API_KEY", "VERSLINE_TRANSCRIPTION_TIMESTAMP_PROVIDER",
@@ -44,7 +47,10 @@ def info(p: NoParams, ctx):
         "config_path": str(user_env_path()),
         "workdir": os.getcwd(),
         "provider": settings.llm.provider,
-        "model": settings.llm.model,
+        "model": settings.llm.label(),
+        "harness": settings.llm.route(),
+        "audio_harness": settings.llm.route("audio"),
+        "image_harness": settings.llm.route("image"),
         "has_api_key": bool(settings.llm.api_key),
         "proxy": settings.llm.proxy,
         "features": {
@@ -69,6 +75,7 @@ def config_get(p: NoParams, ctx):
         "values": {k: mask(k, v) for k, v in values.items()},
         "secrets_set": sorted(k for k, v in values.items() if is_secret(k) and v),
         "providers": PROVIDERS,
+        "harnesses": list(HARNESSES),
         "default_models": DEFAULT_MODELS,
         "writable": sorted(WRITABLE_KEYS),
     }
@@ -90,6 +97,9 @@ def config_set(p: ConfigSetParams, ctx):
     bad = sorted(set(p.values) - WRITABLE_KEYS)
     if bad:
         raise ValueError(f"Not writable: {', '.join(bad)}")
+    for key in HARNESS_KEYS:
+        if p.values.get(key):
+            harness_name(p.values[key])
     for key in PROVIDER_KEYS:
         provider = p.values.get(key)
         if provider and provider not in PROVIDERS:

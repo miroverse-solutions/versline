@@ -119,7 +119,7 @@ def transcribe_file(
     if audio_index and native_timestamps_only and allow_approximate:
         raise typer.BadParameter("--native-timestamps-only conflicts with --allow-approximate")
     if model:
-        settings.llm.model = model
+        settings.llm.select_model(model, "audio")
     if provider:
         settings.llm.provider = provider
     if api_key:
@@ -169,6 +169,7 @@ def transcribe_file(
 
     user_note = resolve_user_note(note=note, note_file=str(note_file) if note_file else None)
     transcriber = AudioTranscriber(user_note=user_note)
+    transcriber.json_output = json_output and not (audio_index and timestamped)
     if prompt_file:
         if prompt_file.exists():
             transcriber.transcription_prompt = prompt_file.read_text(encoding="utf-8")
@@ -342,7 +343,8 @@ def transcribe_file(
                 logger.error(f"   • {w['message']}")
 
     run_exports(produced, export, export_frontmatter, {
-        "type": "transcript", "model": settings.llm.model, "provider": settings.llm.provider,
+        "type": "transcript", "model": settings.llm.label("audio"),
+        "provider": settings.llm.provider if settings.llm.route("audio") == "api" else settings.llm.route("audio"),
     }, force=force)
 
 

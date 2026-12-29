@@ -4,6 +4,8 @@
 
 گزینه‌های سراسری (`-v`، `--env-file`، `--extra-body`، `--version`) **قبل از** نام دستور می‌آیند؛ [تنظیمات](configuration.md#global-cli-options) را ببینید. مرجع دقیق و همیشه به‌روز: `versline <command> --help`.
 
+گزینه‌های `--harness`، `--audio-harness` و `--image-harness` قبل یا بعد از دستور پذیرفته می‌شوند. [راهنمای انتخاب هارنس](configuration.md#harnesses)
+
 **گزینه‌های مشترک LLM** (در بیشتر دستورها؛ مقدار تنظیمات را بازنویسی می‌کنند): `--model`، `--provider` (Google، OpenAI، OpenRouter، AvalAI، OpenAICompatible)، `--api-key`، `--api-endpoint`، `--proxy`، `--extra-body`.
 **یادداشت برای پرامپت** (بیشتر دستورها): `--note TEXT` یک دستور اضافه به پرامپت می‌افزاید؛ `--note-file FILE` همین کار را از فایل `.md`/`.txt` انجام می‌دهد.
 
@@ -13,6 +15,8 @@
 
 | دستور | توضیح |
 | :--- | :--- |
+| `versline harness list` | فهرست ابزارهای نصب‌شده و ورودی‌های پشتیبانی‌شده |
+| `versline harness doctor` | بررسی نسخه، گزینه‌های لازم و وضعیت ورود در صورت امکان، بدون درخواست مدل |
 | `versline init` | تنظیم تعاملی اولیه؛ `config.env` کاربر را می‌نویسد |
 | `versline config [--show] [--path]` | نمایش تنظیمات (رازها پوشانده) یا فقط مسیر فایل |
 | `versline update` | به‌روزرسانی به آخرین انتشار GitHub |

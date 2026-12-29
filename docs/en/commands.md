@@ -6,6 +6,8 @@ Global options (`-v`, `--env-file`, `--extra-body`) may be written before or aft
 
 **Batch mode** (`transcribe`, `audio-index`, `translate`, `summarize`, `qualcode`, `slides`, `qude`): give any number of files, folders or glob patterns, with options after them, e.g. `versline translate notes/ extra.md -l French`. Folders are expanded to the files the command understands (`--recursive` also searches sub-folders; files this toolkit generated, such as `*_translated.md`, are ignored). Files already finished are skipped (output exists; use `-f/--force` to redo) and an interrupted file resumes from its saved progress. One failing file does not stop the others; the exit code is 1 if any failed. With several inputs, `-o` is an output **directory**.
 
+Use `--harness`, `--audio-harness` and `--image-harness` before or after the command. See [CLI harnesses](configuration.md#harnesses).
+
 **Common LLM options** (available on most commands, override the configured values): `--model`, `--provider` (Google, OpenAI, OpenRouter, AvalAI, OpenAICompatible), `--api-key`, `--api-endpoint`, `--proxy`, `--extra-body`.
 **Prompt notes** (most commands): `--note TEXT` appends an instruction to the prompt; `--note-file FILE` does the same from a `.md`/`.txt` file.
 
@@ -13,6 +15,8 @@ Global options (`-v`, `--env-file`, `--extra-body`) may be written before or aft
 
 | Command | Description |
 | :--- | :--- |
+| `versline harness list` | Show CLI locations and possible inputs |
+| `versline harness doctor` | Check versions, required flags and available login status without a model call |
 | `versline init` | Interactive first-time setup; writes the per-user `config.env` |
 | `versline config [--show] [--path]` | Show saved settings (secrets masked) or just the file path |
 | `versline update` | Update to the latest GitHub release |

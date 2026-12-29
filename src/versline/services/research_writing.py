@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple, Type
 
 from loguru import logger
+from versline.services import harnesses
 from versline.core.constants import configured_max_retries
 
 from versline.config import settings
@@ -60,6 +61,8 @@ class BaseResearchSectionWriter:
         raise NotImplementedError
 
     def _call_llm(self, prompt: str, model_name: str, max_retries: Optional[int] = None) -> str:
+        if harnesses.active():
+            return harnesses.generate(prompt, self.tracker)
         provider = (settings.llm.provider or "google").lower()
 
         max_retries = max_retries or configured_max_retries()

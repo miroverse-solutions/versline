@@ -75,7 +75,7 @@ def translate_file(
         raise typer.Exit()
 
     if model:
-        settings.llm.model = model
+        settings.llm.select_model(model, "text")
     if provider:
         settings.llm.provider = provider
     if api_key:
@@ -150,7 +150,7 @@ def translate_file(
         print_cost_report(translator.tracker, api_key=settings.llm.api_key)
 
     run_exports(produced, export, export_frontmatter, {
-        "type": "translation", "target_language": target_lang, "model": settings.llm.model,
+        "type": "translation", "target_language": target_lang, "model": settings.llm.label("text"),
     }, force=force)
 
 if __name__ == "__main__":

@@ -32,6 +32,7 @@ class TokenTracker:
         self.total_cached_tokens = 0
         self.total_cost_usd = 0.0
         self.avalai_request_ids = []
+        self.harnesses = set()
     
     def add_usage(self, input_tokens: int, output_tokens: int, cost: float = 0.0, cached_tokens: int = 0):
         """Add token usage."""
@@ -243,6 +244,9 @@ def cost_summary(
         "irt": None,
         "error": None,
     }
+    if getattr(tracker, "harnesses", None):
+        summary["harnesses"] = sorted(tracker.harnesses)
+        summary["harness_cost"] = None
     try:
         valid_ids, _invalid = _split_uuid_ids(tracker.avalai_request_ids)
         lookup_api_key = api_key or settings.llm.api_key
@@ -275,6 +279,9 @@ def print_cost_report(
     table.add_column("Metric", style="cyan")
     table.add_column("Value", style="magenta")
     
+    if getattr(tracker, "harnesses", None):
+        table.add_row("CLI harness", ", ".join(sorted(tracker.harnesses)))
+        table.add_row("CLI cost", "Unknown (check your CLI account)")
     table.add_row("Total Input Tokens", f"{tracker.total_input_tokens:,}")
     table.add_row("Total Output Tokens", f"{tracker.total_output_tokens:,}")
     

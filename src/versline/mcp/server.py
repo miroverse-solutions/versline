@@ -32,23 +32,14 @@ mcp = MCPServer(
 # Config
 # ---------------------------------------------------------------------------
 
-# Find project root (parent of src/)
-_PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 _VERSLINE_PYTHON = sys.executable
 
 
 def _versline_subprocess(*args: str, timeout: int = 600) -> str:
     """Run versline CLI as a subprocess and return captured output."""
     env = os.environ.copy()
-    env.setdefault("PYTHONPATH", f"{_PROJECT_ROOT / 'src'}{os.pathsep}{env.get('PYTHONPATH', '')}")
-
-    # Only add PYTHONPATH if versline isn't already installed
-    try:
-        import versline  # noqa: F401
-    except ImportError:
-        pass
-    else:
-        env.pop("PYTHONPATH", None)
+    # Launch the same source tree even when another checkout is installed editable.
+    env["PYTHONPATH"] = os.pathsep.join(filter(None, (str(Path(__file__).resolve().parents[2]), env.get("PYTHONPATH"))))
 
     cmd = [_VERSLINE_PYTHON, "-m", "versline.cli", *args]
     result = subprocess.run(
@@ -84,10 +75,16 @@ def _save_temp_file(content: str, suffix: str = ".md") -> str:
 def _build_llm_args(
     model: Optional[str] = None,
     provider: Optional[str] = None,
+    harness: Optional[str] = None,
+    audio_harness: Optional[str] = None,
+    image_harness: Optional[str] = None,
     api_key: Optional[str] = None,
     endpoint: Optional[str] = None,
 ) -> list[str]:
     args = []
+    for flag, value in (("--harness", harness), ("--audio-harness", audio_harness), ("--image-harness", image_harness)):
+        if value:
+            args += [flag, value]
     if model:
         args += ["--model", model]
     if provider:
@@ -114,6 +111,9 @@ def transcribe(
     output: Optional[str] = None,
     model: Optional[str] = None,
     provider: Optional[str] = None,
+    harness: Optional[str] = None,
+    audio_harness: Optional[str] = None,
+    image_harness: Optional[str] = None,
     json_output: bool = False,
     note: Optional[str] = None,
     timestamped: bool = False,
@@ -124,7 +124,7 @@ def transcribe(
     allow_approximate: bool = False,
 ) -> str:
     cmd = ["transcribe", file_path]
-    cmd += _build_llm_args(model=model, provider=provider)
+    cmd += _build_llm_args(model=model, provider=provider, harness=harness, audio_harness=audio_harness, image_harness=image_harness)
     if output:
         cmd += ["--output", output]
     if json_output:
@@ -149,10 +149,12 @@ def transcribe(
 @mcp.tool(name="audio_index", description="Create a Persian timed topic index from media, JSON, SRT, VTT, LRC or timed text.")
 def audio_index(
     file_path: str, *, output: Optional[str] = None, format: Optional[str] = None,
-    model: Optional[str] = None, provider: Optional[str] = None, note: Optional[str] = None,
+    model: Optional[str] = None, provider: Optional[str] = None,
+    harness: Optional[str] = None, audio_harness: Optional[str] = None, image_harness: Optional[str] = None,
+    note: Optional[str] = None,
     prompt_file: Optional[str] = None, allow_approximate: bool = False, force: bool = False, recursive: bool = False,
 ) -> str:
-    cmd = ["audio-index", file_path, *_build_llm_args(model=model, provider=provider)]
+    cmd = ["audio-index", file_path, *_build_llm_args(model=model, provider=provider, harness=harness, audio_harness=audio_harness, image_harness=image_harness)]
     for option, value in (("--output", output), ("--format", format), ("--note", note), ("--prompt-file", prompt_file)):
         if value:
             cmd += [option, value]
@@ -176,10 +178,13 @@ def translate(
     output: Optional[str] = None,
     model: Optional[str] = None,
     provider: Optional[str] = None,
+    harness: Optional[str] = None,
+    audio_harness: Optional[str] = None,
+    image_harness: Optional[str] = None,
     note: Optional[str] = None,
 ) -> str:
     cmd = ["translate", file_path, "--lang", target_lang]
-    cmd += _build_llm_args(model=model, provider=provider)
+    cmd += _build_llm_args(model=model, provider=provider, harness=harness, audio_harness=audio_harness, image_harness=image_harness)
     if output:
         cmd += ["--output", output]
     if note:
@@ -228,11 +233,14 @@ def telegram_taqrir(
     output_dir: Optional[str] = None,
     model: Optional[str] = None,
     provider: Optional[str] = None,
+    harness: Optional[str] = None,
+    audio_harness: Optional[str] = None,
+    image_harness: Optional[str] = None,
 ) -> str:
     if style not in ("descriptive", "claims", "both"):
         raise ValueError("style must be descriptive, claims or both")
     cmd = ["telegram", "taqrir", "--since", since, "--style", style]
-    cmd += _build_llm_args(model=model, provider=provider)
+    cmd += _build_llm_args(model=model, provider=provider, harness=harness, audio_harness=audio_harness, image_harness=image_harness)
     if until:
         cmd += ["--until", until]
     if attribute:
@@ -265,13 +273,16 @@ def summarize(
     didactic: bool = False,
     model: Optional[str] = None,
     provider: Optional[str] = None,
+    harness: Optional[str] = None,
+    audio_harness: Optional[str] = None,
+    image_harness: Optional[str] = None,
     note: Optional[str] = None,
 ) -> str:
     supported = ("outline", "detailed", "slides")
     if mode not in supported:
         raise ValueError(f"Unsupported mode '{mode}'. Choose: {', '.join(supported)}")
     cmd = ["summarize", file_path, "--mode", mode]
-    cmd += _build_llm_args(model=model, provider=provider)
+    cmd += _build_llm_args(model=model, provider=provider, harness=harness, audio_harness=audio_harness, image_harness=image_harness)
     if output_lang:
         cmd += ["--output-lang", output_lang]
     if compression is not None:
@@ -296,12 +307,15 @@ def generate_questions(
     output_dir: Optional[str] = None,
     model: Optional[str] = None,
     provider: Optional[str] = None,
+    harness: Optional[str] = None,
+    audio_harness: Optional[str] = None,
+    image_harness: Optional[str] = None,
     note: Optional[str] = None,
 ) -> str:
     if question_type not in ("mcq", "open"):
         raise ValueError("question_type must be 'mcq' or 'open'")
     cmd = ["qude", file_path, "--type", question_type, "--lang", language]
-    cmd += _build_llm_args(model=model, provider=provider)
+    cmd += _build_llm_args(model=model, provider=provider, harness=harness, audio_harness=audio_harness, image_harness=image_harness)
     if count is not None:
         cmd += ["--count", str(count)]
     if output_dir:
@@ -324,10 +338,13 @@ def generate_slides(
     build: bool = False,
     model: Optional[str] = None,
     provider: Optional[str] = None,
+    harness: Optional[str] = None,
+    audio_harness: Optional[str] = None,
+    image_harness: Optional[str] = None,
     note: Optional[str] = None,
 ) -> str:
     cmd = ["slides", file_path]
-    cmd += _build_llm_args(model=model, provider=provider)
+    cmd += _build_llm_args(model=model, provider=provider, harness=harness, audio_harness=audio_harness, image_harness=image_harness)
     if output_dir:
         cmd += ["--output", output_dir]
     if use_impress:
@@ -350,11 +367,14 @@ def transcribe_text(
     *,
     model: Optional[str] = None,
     provider: Optional[str] = None,
+    harness: Optional[str] = None,
+    audio_harness: Optional[str] = None,
+    image_harness: Optional[str] = None,
     note: Optional[str] = None,
 ) -> str:
     tmp = _save_temp_file(text, suffix=".txt")
     try:
-        return transcribe(tmp, model=model, provider=provider, note=note)
+        return transcribe(tmp, model=model, provider=provider, harness=harness, audio_harness=audio_harness, image_harness=image_harness, note=note)
     finally:
         os.unlink(tmp)
 
@@ -369,10 +389,13 @@ def translate_text(
     *,
     model: Optional[str] = None,
     provider: Optional[str] = None,
+    harness: Optional[str] = None,
+    audio_harness: Optional[str] = None,
+    image_harness: Optional[str] = None,
 ) -> str:
     tmp = _save_temp_file(text, suffix=".txt")
     try:
-        return translate(tmp, target_lang, model=model, provider=provider)
+        return translate(tmp, target_lang, model=model, provider=provider, harness=harness, audio_harness=audio_harness, image_harness=image_harness)
     finally:
         os.unlink(tmp)
 
@@ -390,6 +413,9 @@ def summarize_text(
     didactic: bool = False,
     model: Optional[str] = None,
     provider: Optional[str] = None,
+    harness: Optional[str] = None,
+    audio_harness: Optional[str] = None,
+    image_harness: Optional[str] = None,
 ) -> str:
     tmp = _save_temp_file(text, suffix=".md")
     try:
@@ -400,7 +426,7 @@ def summarize_text(
             compression=compression,
             didactic=didactic,
             model=model,
-            provider=provider,
+            provider=provider, harness=harness, audio_harness=audio_harness, image_harness=image_harness,
         )
     finally:
         os.unlink(tmp)

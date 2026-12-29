@@ -9,7 +9,7 @@ from typing import Any, Dict, Optional, TextIO
 from versline.bridge import PROTOCOL_VERSION
 from versline.bridge.protocol import Cancelled, Emitter, JobContext, LogStream, real_stdout
 
-LLM_OVERRIDES = ("provider", "model", "api_key", "api_endpoint", "proxy")
+LLM_OVERRIDES = ("provider", "api_key", "api_endpoint", "proxy")
 
 
 def default_workdir() -> Path:
@@ -35,11 +35,19 @@ def manifest() -> Dict[str, Any]:
     }
 
 
-def apply_llm_overrides(llm: Optional[Dict[str, Any]]) -> None:
+def apply_llm_overrides(llm: Optional[Dict[str, Any]], *, kind="text") -> None:
     if not llm:
         return
     from versline.config import parse_extra_body, settings
 
+    for media, key in (("text", "harness"), ("audio", "audio_harness"), ("image", "image_harness")):
+        if llm.get(key):
+            settings.llm.select(media, llm[key])
+    if llm.get("model"):
+        settings.llm.select_model(llm["model"], kind)
+    for media in ("audio", "image"):
+        if llm.get(media + "_harness_model") and settings.llm.route(media) != "api":
+            settings.llm.select_model(llm[media + "_harness_model"], media)
     for key in LLM_OVERRIDES:
         value = llm.get(key)
         if value:
@@ -125,8 +133,11 @@ def _run(tool_name: str, request: Dict[str, Any], stdin: Optional[TextIO], workd
     usage_errors = tuple({typer.BadParameter, click.ClickException, *[c for c in typer.BadParameter.__mro__
                                                                          if c.__name__ == "ClickException"]})
 
+    from versline.config import settings
+    original = settings.llm
+    settings.llm = original.model_copy(deep=True)
     try:
-        apply_llm_overrides(request.get("llm"))
+        apply_llm_overrides(request.get("llm"), kind="audio" if tool_name == "transcribe" else "text")
         data = tool.run(params, ctx)
     except Cancelled as exc:
         emitter.emit("error", code="cancelled", message=str(exc) or "Cancelled")
@@ -147,6 +158,9 @@ def _run(tool_name: str, request: Dict[str, Any], stdin: Optional[TextIO], workd
         emitter.emit("log", level="debug", message=traceback.format_exc())
         emitter.emit("error", code="exception", message=f"{type(exc).__name__}: {exc}")
         return 1
+
+    finally:
+        settings.llm = original
 
     emitter.emit("result", data=data if data is not None else {}, artifacts=ctx.artifacts)
     return 0

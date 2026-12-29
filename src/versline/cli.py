@@ -18,13 +18,13 @@ for _stream in (sys.stdout, sys.stderr):
 
 
 _GLOBAL_FLAGS = {"-v", "--verbose"}
-_GLOBAL_VALUE_OPTIONS = {"--env-file", "--extra-body"}
+_GLOBAL_VALUE_OPTIONS = {"--env-file", "--extra-body", "--harness", "--audio-harness", "--image-harness"}
 
 
 def hoist_global_options(args: list) -> list:
     """Move global options written after the subcommand (``versline translate a.md -v``) in front of it.
 
-    The root callback owns -v/--env-file/--extra-body, and click only accepts those before the
+    The root callback owns global flags and harness options. Click only accepts those before the
     subcommand name. Everything after a bare ``--`` is left alone.
     """
     index = 0
@@ -86,7 +86,7 @@ app = typer.Typer(
 
 # Setup commands are light; the processing commands pull in pandas, openai, markitdown etc. (seconds of
 # import time, much more on a first Windows run), so skip them when only a setup command is requested.
-_LIGHT_COMMANDS = {"init", "config", "update", "organize", "export", "bridge", "obsidian", "--version"}
+_LIGHT_COMMANDS = {"harness", "init", "config", "update", "organize", "export", "bridge", "obsidian", "--version"}
 if not (len(sys.argv) > 1 and sys.argv[1] in _LIGHT_COMMANDS):
     from versline.commands import audio_index, transcribe, translate, qude, qualcode, slides, summarize, research, telegram
 
@@ -112,13 +112,15 @@ app.add_typer(organize.app, name="organize", help="[cyan]Organize a large archiv
 
 # bridge (JSON interface for the Obsidian plugin and other programs) and obsidian (plugin installer) are light:
 # their tools import the heavy services only when a job actually runs.
+from versline.commands import harness as harness_cmd
 from versline.commands import bridge as bridge_cmd  # noqa: E402
 from versline.commands import obsidian as obsidian_cmd  # noqa: E402
 
+app.add_typer(harness_cmd.app, name="harness")
 app.add_typer(bridge_cmd.app, name="bridge", help="[cyan]JSON interface[/cyan] for other programs (used by the Versobs Obsidian plugin).")
 app.add_typer(obsidian_cmd.app, name="obsidian", help="[cyan]Install/update the Versobs Obsidian plugin[/cyan] in a vault.")
 
-app.command("init", help="[cyan]First-time setup[/cyan]: choose a provider and save your API key.")(setup.init_command)
+app.command("init", help="[cyan]First-time setup[/cyan]: choose an API provider or a CLI harness.")(setup.init_command)
 app.command("config", help="[cyan]Show saved settings[/cyan] (API keys are masked).")(setup.config_command)
 app.command("update", help="[cyan]Update Versline[/cyan] to the latest version.")(setup.update_command)
 
@@ -143,6 +145,9 @@ def main(
         resolve_path=True,
         help="Path to a custom .env file loaded before command execution",
     ),
+    harness: Optional[str] = typer.Option(None, "--harness", help="api, codex, claude, antigravity or opencode"),
+    audio_harness: Optional[str] = typer.Option(None, "--audio-harness", help="Explicit audio route, e.g. antigravity or api"),
+    image_harness: Optional[str] = typer.Option(None, "--image-harness", help="Explicit image route"),
     extra_body: Optional[str] = typer.Option(None, "--extra-body", help=EXTRA_BODY_HELP),
 ):
     """
@@ -159,11 +164,21 @@ def main(
     if env_file is not None:
         reload_settings(env_file=env_file)
 
+    original = settings.llm
+    settings.llm = original.model_copy(deep=True)
+    ctx.call_on_close(lambda: setattr(settings, "llm", original))
+    for kind, value in (("text", harness), ("audio", audio_harness), ("image", image_harness)):
+        if value is not None:
+            try:
+                settings.llm.select(kind, value)
+            except ValueError as exc:
+                raise typer.BadParameter(str(exc)) from exc
+
     if extra_body:
         apply_extra_body_option(extra_body)
 
     configure_logging(verbose)
-    if ctx.invoked_subcommand not in ("update", "init", "config", "bridge"):
+    if ctx.invoked_subcommand not in ("update", "init", "config", "bridge", "harness"):
         setup.maybe_notify_update()
 
 def configure_logging(verbose: bool):

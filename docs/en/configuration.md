@@ -4,7 +4,7 @@
 
 ## Where settings live
 
-The easiest way is `versline init`. It asks for the provider (Google, OpenAI, OpenRouter, AvalAI, OpenAICompatible), API key (hidden), model, endpoint (OpenAICompatible only) and an optional proxy, and saves them as `VERSLINE_LLM_*` variables in a per-user file `config.env` (permissions 600).
+Run `versline init` to select a CLI harness or API. For API access, it asks for the provider (Google, OpenAI, OpenRouter, AvalAI, OpenAICompatible), API key (hidden), model, endpoint (OpenAICompatible only) and an optional proxy, and saves them as `VERSLINE_LLM_*` variables in a per-user file `config.env` (permissions 600).
 
 | Item | Location |
 | :--- | :--- |
@@ -134,3 +134,29 @@ VERSLINE_LLM_PROXY=socks5://127.0.0.1:10808
 - Gemini model ids (e.g. `gemini-3-flash-preview`) automatically send provider hint `google`, unless you set `VERSLINE_LLM_AVALAI_PROVIDER`.
 - Exact request cost is looked up via `/user/v1/transactions/lookup` using the `x-request-id`; the `avalapis.ir` domain is mirrored.
 - In restricted networks a proxy may be required for AvalAI and for the cost lookup.
+
+<a id="harnesses"></a>
+## CLI harnesses
+
+Install a recent native CLI on PATH, sign in through that CLI, and run `versline harness doctor`. This checks versions, required options and login status where supported. It sends no model prompts. Use `versline init` to save defaults. Existing API configurations continue to work.
+
+| Value | Executable | Possible inputs |
+| --- | --- | --- |
+| `codex` | `codex exec` | Text and images |
+| `claude` | `claude -p` | Text and images. Check `claude --restricted auth status` |
+| `antigravity` | `agy -p` | Text, images and audio if supported by the CLI version, account and model |
+| `opencode` | `opencode run` | Text and images with OpenCode V2. Use `--model provider/model` |
+| `api` | Existing Versline providers | Depends on provider and model |
+
+```sh
+versline summarize paper.pdf --harness codex
+versline translate notes.md --lang English --harness claude --model sonnet
+versline telegram archive @channel --summary --harness codex --audio-harness antigravity
+versline transcribe speech.mp3 --audio-harness api
+```
+
+- Each route can be set for a run or saved as `VERSLINE_LLM_HARNESS`, `VERSLINE_LLM_AUDIO_HARNESS`, `VERSLINE_LLM_IMAGE_HARNESS`. A media-specific route overrides the primary, even if saved. Clear it to inherit. Default primary is `api`.
+- Use `--model` for the selected text model or, on `transcribe`, the audio model. Use `--index-model` for a separate text model on that command. Saved CLI model keys end in `_HARNESS_MODEL` (see `.env.example`). A blank model uses the CLI default, with no API model passed. A different media harness uses its own default.
+- Native timestamps require an explicit STT provider when using a CLI for audio. With no such provider `--timestamped` estimates times from text position and flags them as approximate. Index generation requires native timing, a timed input or `--allow-approximate`. The CLI never silently switches to the Versline API after an error.
+- `VERSLINE_LLM_HARNESS_TIMEOUT` defaults to 600 seconds per call. `VERSLINE_LLM_HARNESS_CONCURRENCY` defaults to one call per agent per process. Standard translation and summarization send the full extracted document up to `VERSLINE_LLM_HARNESS_MAX_CHARS` (32000 by default), then split at section or paragraph boundaries when possible. Use `--force` to replace an already completed output.
+- Each job runs in a temporary folder with its instructions, input and result. Versline restricts tools through CLI-specific permissions, checks the result and removes the temporary folder. Use trusted installations and accounts. The CLI may send content to its provider and retain history outside this folder. Versline does not copy session tokens or forward API key variables. CLI account settings, including paid overage and provider connections, determine actual billing. Unknown costs are reported separately from API charges.
