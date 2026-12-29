@@ -7,11 +7,11 @@ import re
 from bisect import bisect_left
 from dataclasses import dataclass
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 
 from loguru import logger
 
 from versline.core.prompts import load_prompt
+from versline.utils.common import atomic_write
 from versline.services.audio_points import normalize, parse_json
 from versline.services.transcript_cache import Transcript
 from versline.services.transcription import format_clock
@@ -35,18 +35,6 @@ class Entry:
 
 def index_path(path: Path, fmt: str = "md") -> Path:
     return path.with_name(f"{path.stem}_audio_index.{fmt}")
-
-
-def atomic_write(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with NamedTemporaryFile(dir=path.parent, delete=False, mode="w", encoding="utf-8") as f:
-        tmp = Path(f.name)
-        try:
-            f.write(text)
-            f.close()  # Windows needs the temporary file closed before replacing it.
-            tmp.replace(path)
-        finally:
-            tmp.unlink(missing_ok=True)
 
 
 def _windows(lines):

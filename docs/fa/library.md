@@ -30,6 +30,18 @@ for seg in result["segments"]:
     print(int(seg["start"] // 60), seg["text"][:100])
 ```
 
+**زمان کلمه‌ها با [TinyASR](commands.md#tinyasr)**
+
+```python
+settings.llm.model = "tinyasr"
+settings.transcription.tinyasr_languages = "fa,ar,en"
+result = AudioTranscriber().process_file("lesson.mp3", timestamped=True)
+for word in result["words"]:
+    print(word["start"], word["end"], word["language"], word["word"])
+```
+
+در ابزار `transcribe` در MCP و Bridge هم می‌توانید `model="tinyasr"` و `languages="fa,ar,en"` بدهید. برای استفاده فقط در زمان‌گذاری، `timestamp_model="tinyasr"` را تعیین کنید.
+
 **ترجمه**
 
 ```python

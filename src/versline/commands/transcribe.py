@@ -11,6 +11,7 @@ from versline.services.audio_index import atomic_write, index_path
 from versline.services.timed_input import from_data
 
 from versline.services.transcription import AudioTranscriber
+from versline.services import tinyasr
 from versline.config import settings, parse_extra_body
 from versline.services.network import download_file
 from versline.services.pricing import print_cost_report
@@ -61,7 +62,10 @@ def transcribe_file(
     output: Optional[Path] = typer.Option(None, "--output", "-o", help="Output file path (a directory when several inputs are given)"),
     chunk_size: int = typer.Option(900, help="Chunk size in seconds"),
     overlap: int = typer.Option(180, help="Overlap size in seconds"),
-    model: Optional[str] = typer.Option(None, help="LLM Model to use (overrides config)"),
+    model: Optional[str] = typer.Option(None, help="Transcription model, including tinyasr for offline word timestamps"),
+    languages: Optional[str] = typer.Option(None, "--languages", help="TinyASR languages, e.g. fa,ar or fa,en (default: fa)"),
+    tinyasr_home: Optional[Path] = typer.Option(None, "--tinyasr-home", help="Local TinyASR build directory"),
+    tinyasr_model: Optional[str] = typer.Option(None, "--tinyasr-model", help="TinyASR pack for the first language (.tzf or .tzf.gz)"),
     provider: Optional[str] = typer.Option(None, help="LLM Provider (Google, OpenAI, OpenRouter, AvalAI, OpenAICompatible)"),
     api_key: Optional[str] = typer.Option(None, help="API Key for the provider"),
     api_endpoint: Optional[str] = typer.Option(None, help="Custom API Endpoint"),
@@ -118,6 +122,24 @@ def transcribe_file(
         
     if audio_index and native_timestamps_only and allow_approximate:
         raise typer.BadParameter("--native-timestamps-only conflicts with --allow-approximate")
+    local = tinyasr.is_model(model or settings.llm.model)
+    local_timing = local or tinyasr.is_model(timestamp_model or settings.transcription.timestamp_model)
+    if (languages or tinyasr_home or tinyasr_model) and not local_timing:
+        raise typer.BadParameter("TinyASR options require --model tinyasr or --timestamp-model tinyasr")
+    if local and timestamp_model and not tinyasr.is_model(timestamp_model):
+        raise typer.BadParameter("TinyASR already supplies native timestamps. Remove --timestamp-model.")
+    if not local_timing and getattr(ctx, "parent", None) is not None:
+        # Defer the CLI update check until we know whether this is an offline run.
+        from versline.commands.setup import maybe_notify_update
+        maybe_notify_update()
+    if local_timing:
+        timestamped = True
+        if tinyasr_home:
+            settings.transcription.tinyasr_home = tinyasr_home
+        if tinyasr_model:
+            settings.transcription.tinyasr_model = tinyasr_model
+        if languages or timestamp_language:
+            settings.transcription.tinyasr_languages = languages or timestamp_language
     if model:
         settings.llm.model = model
     if provider:
@@ -169,13 +191,15 @@ def transcribe_file(
 
     user_note = resolve_user_note(note=note, note_file=str(note_file) if note_file else None)
     transcriber = AudioTranscriber(user_note=user_note)
-    if prompt_file:
+    if local and (prompt_file or user_note):
+        logger.warning("TinyASR does not use LLM prompts or notes.")
+    elif prompt_file:
         if prompt_file.exists():
             transcriber.transcription_prompt = prompt_file.read_text(encoding="utf-8")
             logger.info("Loaded custom prompt from file.")
         else:
             logger.warning(f"Prompt file not found: {prompt_file}. Using default.")
-    elif json_output and not (audio_index and timestamped):
+    elif json_output and not local_timing and not (audio_index and timestamped):
         try:
             transcriber.transcription_prompt = load_prompt("transcription_json_prompt.md")
             logger.info("Loaded JSON transcription prompt.")
@@ -185,6 +209,10 @@ def transcribe_file(
 
     def output_path_for(media_path: Path, as_json: bool) -> Path:
         if output and not output_is_dir:
+            if local_timing:
+                if output.is_dir():
+                    return output / Path(media_path).with_suffix(".json").name
+                return output.with_suffix(".json")
             if audio_index and timestamped and output.suffix.lower() == ".md":
                 return output.with_suffix(".json")
             return output
@@ -236,6 +264,18 @@ def transcribe_file(
             resolved_path = Path(item)
 
         expected = output_path_for(resolved_path, json_output or timestamped)
+        if local_timing and not force and output_is_complete(expected):
+            saved = json.loads(expected.read_text(encoding="utf-8-sig"))
+            if (not isinstance(saved, dict) or saved.get("timestamp_method") != tinyasr.METHOD
+                    or saved.get("languages") != tinyasr.languages() or not saved.get("words")
+                    or saved.get("transcription_model") != settings.llm.model
+                    or saved.get("tinyasr_model") != settings.transcription.tinyasr_model
+                    or saved.get("tinyasr_beam") != settings.transcription.tinyasr_beam):
+                raise ValueError(f"Existing output does not match TinyASR settings. Choose -o or --force: {expected}")
+            text_path = expected.with_suffix(".md")
+            if not output_is_complete(text_path):
+                atomic_write(text_path, saved["text"])
+            produced.append(text_path)
         if not force and output_is_complete(expected):
             if expected.suffix == ".md":
                 produced.append(expected)
@@ -249,7 +289,7 @@ def transcribe_file(
             logger.info(f"Skipping {item}: requested output already exists (use --force to redo)")
             return SKIPPED
 
-        if audio_index and timestamped and not force and output_is_complete(expected.with_suffix(".md")):
+        if audio_index and timestamped and not local_timing and not force and output_is_complete(expected.with_suffix(".md")):
             # Timestamping may have failed after the primary pass finished.
             text_path = expected.with_suffix(".md")
             produced.append(text_path)
@@ -279,14 +319,37 @@ def transcribe_file(
                     overlap=overlap,
                     progress_callback=progress_handler,
                     force=force,
-                    timestamped=timestamped and not audio_index,
+                    timestamped=timestamped and (not audio_index or local_timing),
                     timestamp_model=timestamp_model,
+                    keep_native_segments=audio_index and local_timing,
                     chunk_minutes=chunk_minutes,
                     native_timestamps_only=native_timestamps_only,
                     reuse_transcript=reuse_transcript,
                     skip_blocked=skip_blocked,
                     compress_kbps=compress_kbps if compress else None,
                 )
+
+            if local_timing:
+                if not isinstance(full_text, dict) or not full_text.get("words"):
+                    raise RuntimeError("TinyASR returned no word timestamps")
+                if transcriber.skipped_ranges:
+                    full_text["skipped_ranges"] = transcriber.skipped_ranges
+                text_path = expected.with_suffix(".md")
+                full_text["transcription_model"] = settings.llm.model
+                full_text["tinyasr_model"] = settings.transcription.tinyasr_model
+                full_text["tinyasr_beam"] = settings.transcription.tinyasr_beam
+                if not force and output_is_complete(text_path):
+                    if text_path.read_text(encoding="utf-8-sig").strip() != full_text["text"].strip():
+                        raise ValueError(f"Refusing to overwrite {text_path}. Choose -o or --force.")
+                else:
+                    atomic_write(text_path, full_text["text"])
+                atomic_write(expected, json.dumps(full_text, ensure_ascii=False, indent=2))
+                produced.append(text_path)
+                logger.success(f"Transcription and word timestamps saved to {text_path} and {expected}")
+                report_skipped(resolved_path, expected, transcriber.skipped_ranges)
+                if audio_index:
+                    create_index(resolved_path, expected, full_text, transcriber.skipped_ranges, logger.info)
+                return DONE
 
             if audio_index:
                 output_path = expected.with_suffix(".md") if timestamped else expected
@@ -334,7 +397,12 @@ def transcribe_file(
     try:
         run_batch(inputs, process_one)
     finally:
-        print_cost_report(transcriber.tracker, api_key=settings.llm.api_key)
+        if not local or audio_index:
+            print_cost_report(transcriber.tracker, api_key=settings.llm.api_key)
+        if local_timing:
+            for path in produced:
+                if path.suffix == ".md" and path.with_suffix(".json").is_file():
+                    typer.echo(f"{path}\n{path.with_suffix('.json')}")
         missing = [w for w in warnings if w["kind"] == "skipped_ranges"]
         if len(missing) > 1 or (missing and len(inputs) > 1):
             logger.error("⚠️ Some parts of the audio were not transcribed:")
@@ -342,7 +410,7 @@ def transcribe_file(
                 logger.error(f"   • {w['message']}")
 
     run_exports(produced, export, export_frontmatter, {
-        "type": "transcript", "model": settings.llm.model, "provider": settings.llm.provider,
+        "type": "transcript", "model": settings.llm.model, "provider": "local" if local else settings.llm.provider,
     }, force=force)
 
 

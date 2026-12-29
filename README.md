@@ -73,6 +73,18 @@ versline transcribe "https://example.com/lecture.mp4"
 
 نتیجه در پوشه‌ی `output` ذخیره می‌شود. اگر کار نیمه‌کاره قطع شد، همان دستور را دوباره بزنید؛ از ادامه کار می‌کند.
 
+### پیاده‌سازی آفلاین با TinyASR
+
+پس از [نصب TinyASR](docs/fa/commands.md#tinyasr)، برای فایل محلی نیازی به کلید API یا اجرای `versline init` ندارید. فارسی پیش‌فرض است. برای فایل چندزبانه، زبان‌های مورد انتظار را با ویرگول جدا کنید.
+
+```sh
+versline transcribe lecture.mp3 --model tinyasr
+versline transcribe lesson.mp3 --model tinyasr --languages fa,ar
+versline transcribe interview.mp4 --model tinyasr --languages fa,en
+```
+
+فایل Markdown متن کامل را دارد. فایل JSON هم‌نام، زمان شروع و پایان و زبان هر کلمه را هم نگه می‌دارد.
+
 ### فهرست صوتی زمان‌دار
 
 ```sh

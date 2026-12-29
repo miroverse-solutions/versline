@@ -12,7 +12,7 @@ from versline.core.constants import configured_max_retries
 from versline.config import settings
 from versline.services import ai
 from versline.services.ai import track_openai_usage
-from versline.services import media
+from versline.services import media, tinyasr
 from versline.core.prompts import load_prompt
 from versline.utils.common import find_best_text_overlap_point
 from versline.services.pricing import TokenTracker
@@ -1025,16 +1025,22 @@ class AudioTranscriber:
             "source": "api_native_verbose_json",
         }
 
-    def process_file(self, file_path: str, chunk_length=900, overlap=180, progress_callback=None, force=False, timestamped: bool = False, timestamp_model: str | None = None, chunk_minutes: int | None = None, native_timestamps_only: bool = False, reuse_transcript: bool = False, force_timestamps: bool = False, skip_blocked: bool = False, compress_kbps: int | None = None):
+    def process_file(self, file_path: str, chunk_length=900, overlap=180, progress_callback=None, force=False, timestamped: bool = False, timestamp_model: str | None = None, chunk_minutes: int | None = None, native_timestamps_only: bool = False, reuse_transcript: bool = False, force_timestamps: bool = False, skip_blocked: bool = False, compress_kbps: int | None = None, keep_native_segments: bool = False):
         """Transcribe audio file. If timestamped=True, also produce timestamp-aligned segments.
         
         Returns:
             If timestamped=False: str (the full transcription text)
             If timestamped=True: dict with {text, segments} where segments is list of {start, end, text}
         
-        If native_timestamps_only=True, only the native STT API (verbose_json) is used;
-        chunk-based fallback is skipped entirely and an error is raised on failure.
+        native_timestamps_only disables chunk-based fallback. TinyASR always supplies native
+        word times. keep_native_segments preserves the spoken phrases for navigation.
         """
+        if tinyasr.is_model(settings.llm.model):
+            self.skipped_ranges = []
+            result = tinyasr.transcribe(file_path, force=(force or force_timestamps) and not reuse_transcript,
+                                        progress_callback=progress_callback, reuse_only=reuse_transcript)
+            return result if timestamped else result["text"]
+
         # --- Phase 1: Primary transcription with main model ---
         full_text = self._process_file_internal(file_path, chunk_length, overlap, progress_callback, force, reuse_only=reuse_transcript, skip_blocked=skip_blocked, compress_kbps=compress_kbps)
         
@@ -1043,13 +1049,24 @@ class AudioTranscriber:
         
         return self.timestamp_text(file_path, full_text, progress_callback=progress_callback,
                                    timestamp_model=timestamp_model, native_timestamps_only=native_timestamps_only,
-                                   force=force or force_timestamps)
+                                   force=force or force_timestamps, keep_native_segments=keep_native_segments)
 
     def timestamp_text(self, file_path: str, full_text: str, *, progress_callback=None, timestamp_model=None,
                        native_timestamps_only=False, force=False, keep_native_segments=False):
         """Align an existing transcript without running or changing the main transcription."""
 
         tm = timestamp_model or self.default_timestamp_model()
+        if tinyasr.is_model(tm) or tinyasr.is_model(settings.llm.model):
+            from versline.utils.common import align_words_to_good_text
+
+            data = tinyasr.transcribe(file_path, force=force, progress_callback=progress_callback)
+            if not keep_native_segments and full_text != data["text"]:
+                segments = align_words_to_good_text(full_text, data["words"], total_duration=data["native_duration"])
+                if not segments:
+                    raise RuntimeError("Cannot align the supplied text to TinyASR words")
+                data = {**data, "segments": segments, "segments_count": len(segments)}
+            return {**data, "text": full_text}
+
         ts_chunk_sec = 30
         ts_overlap = 3
         

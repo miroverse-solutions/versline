@@ -55,6 +55,32 @@ versline transcribe FILE_OR_URL_OR_FOLDER... [OPTIONS]
 
 مدل‌های تبدیل گفتار به متن (نام شامل `whisper`، `scribe` یا `transcribe`، یا `--api-endpoint` که به `/audio/transcriptions` ختم شود) به‌جای `chat/completions` به نقطه‌ی `/audio/transcriptions` فرستاده می‌شوند. خروجی متن ساده است: پرامپت، `--note` و برچسب گوینده اثری ندارد.
 
+### TinyASR
+
+برای پیاده‌سازی محلی [TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) به FFmpeg و کتابخانهٔ بومی با رابط C نسخهٔ ۱۰ نیاز دارید. نمونهٔ نصب در لینوکس
+
+```sh
+git clone https://github.com/dkaraush/tinyasr.git ~/Apps/tinyasr
+cd ~/Apps/tinyasr
+cargo build --release --features c-api
+```
+
+اگر کتابخانه قبلاً ساخته شده، نیازی به ساخت دوباره نیست. با `--tinyasr-home /path/to/tinyasr` می‌توانید پوشهٔ دیگری بدهید. ورس‌لاین در اولین اجرا با `cc` از `target/release/libtinyasr.a` کتابخانهٔ قابل بارگذاری می‌سازد و مدل‌ها را از حالت فشرده در کش کاربر باز می‌کند. فایل‌های نصب و مدل‌های اصلی تغییر نمی‌کنند.
+
+```sh
+versline transcribe lecture.mp3 --model tinyasr
+versline transcribe lesson.mp3 --model tinyasr --languages fa,ar
+versline transcribe interview.mp4 --model tinyasr --languages fa,en
+versline transcribe session.mp3 --model tinyasr --languages fa,ar,en
+versline transcribe talk.mp3 --timestamp-model tinyasr --languages fa,en --reuse-transcript --force
+```
+
+- با `--model tinyasr` صوت محلی بدون کلید API پردازش می‌شود. متن در Markdown و زمان‌های مطلق برحسب ثانیه در JSON هم‌نام ذخیره می‌شوند. هر عضو `words` شامل `word`، `start`، `end` و `language` است. با `-o result.md` هر دو فایل `result.md` و `result.json` ساخته می‌شوند.
+- با `--languages` یک یا چند زبان تعیین کنید. پیش‌فرض فارسی (`fa`) است. TinyLID برای هر عبارت از میان زبان‌های داده‌شده انتخاب می‌کند. در حالت چندزبانه `native_language` برابر `mul` است. تشخیص تغییر زبان در کلمه‌های پراکنده، عبارت‌های کوتاه، لهجه‌ها یا گفتار هم‌زمان خطاپذیر است.
+- بسته‌ها از `models/` انتخاب می‌شوند. برای فارسی `fa.tzf.gz`، برای عربی `ar.tzf.gz` و برای انگلیسی در نصب پیش‌فرض `en-fa.tzf.gz` استفاده می‌شود. فایل `silero_vad.onnx.gz` و در حالت چندزبانه `tinylid.bin.gz` هم لازم‌اند. نسخه‌های بازشده قابل استفاده‌اند. `--tinyasr-model` مسیر یا نام بستهٔ زبان اول را تغییر می‌دهد.
+- با `--timestamp-model tinyasr` متن مدل اصلی حفظ می‌شود و `words` کلمه‌های شنیده‌شده توسط TinyASR را دارد. مدل اصلی ممکن است صوت را به سرویس بیرونی بفرستد. مثال آخر متن کامل قبلی را از کش پیاده‌سازی ورس‌لاین می‌خواند. برای ساخت فهرست با مدل محلی، `--audio-index --index-model NAME` به مدل متنی جدا نیاز دارد.
+- تنظیمات پایدار در `.env.example` با پیشوند `VERSLINE_TRANSCRIPTION_TINYASR_` آمده‌اند. در تغییر زبان یا مدل از نام خروجی جدید یا `--force` استفاده کنید. اگر اجرا قطع شود، آخرین فایل ناتمام از ابتدا پردازش می‌شود.
+
 ## `audio-index`
 
 ```sh

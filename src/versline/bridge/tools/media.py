@@ -15,6 +15,9 @@ class TranscribeParams(Params):
     output: Optional[str] = F(None, en="Output", fa="خروجی", widget="output-file", output="{dir}/{stem}.md",
                               help_en="A .md file for one input, a folder for several.",
                               help_fa="برای یک ورودی فایل ‎.md‎ و برای چند ورودی یک پوشه.")
+    model: Optional[str] = F(None, en="Transcription model (tinyasr for offline)", fa="مدل پیاده‌سازی (tinyasr برای آفلاین)", advanced=True)
+    timestamp_model: Optional[str] = F(None, en="Timestamp model", fa="مدل زمان‌گذاری", advanced=True)
+    languages: Optional[str] = F(None, en="TinyASR languages (fa,ar,en)", fa="زبان‌های TinyASR (fa,ar,en)", advanced=True)
     timestamped: bool = F(False, en="With timestamps", fa="همراه با زمان‌بندی",
                           help_en="Also produce time-aligned segments (JSON + .md).",
                           help_fa="بخش‌های زمان‌دار هم ساخته شود (JSON و ‎.md‎).")
@@ -52,13 +55,18 @@ def transcribe(p: TranscribeParams, ctx):
     from versline.config import settings
 
     watch = [output] if output else [Path(settings.output_directory)]
-    if p.audio_index and output and not output.is_dir() and len(p.inputs) == 1:
-        watch.append(output.with_name(output.stem + "_audio_index.md"))
-        if p.timestamped:
+    from versline.services.tinyasr import is_model
+
+    local = is_model(p.model or settings.llm.model) or is_model(p.timestamp_model or settings.transcription.timestamp_model)
+    if output and not output.is_dir() and len(p.inputs) == 1:
+        if p.audio_index:
+            watch.append(output.with_name(output.stem + "_audio_index.md"))
+        if local or (p.timestamped and p.audio_index):
             watch.extend([output.with_suffix(".json"), output.with_suffix(".md")])
     produced = run_command(
         ctx, "versline.commands.transcribe", "transcribe_file", outputs=watch,
         file_paths=p.inputs, output=output, timestamped=p.timestamped, json_output=p.json_output,
+        model=p.model or None, timestamp_model=p.timestamp_model or None, languages=p.languages or None,
         audio_index=p.audio_index, index_note=p.index_note, index_model=p.index_model,
         index_prompt_file=p.index_prompt_file or None, allow_approximate=p.allow_approximate,
         chunk_size=p.chunk_size, overlap=p.overlap, compress=p.compress, skip_blocked=p.skip_blocked,

@@ -62,7 +62,12 @@ def _normalize(rows, *, words=False, optional=False):
             raise ValueError(f"End precedes start at {key} #{i}")
         if result and start < result[-1]["start"]:
             raise ValueError(f"Timestamps go backwards at {key} #{i}. Use absolute times for all chunks.")
-        result.append({"start": start, "end": end, key: " ".join(text.split())})
+        record = {"start": start, "end": end, key: " ".join(text.split())}
+        if row.get("language"):
+            record["language"] = row["language"]
+        if words and row.get("join"):
+            record["join"] = True
+        result.append(record)
     for i, row in enumerate(result):
         if row["end"] is None:
             row["end"] = result[i+1]["start"] if i+1 < len(result) else row["start"]
@@ -112,6 +117,7 @@ def from_data(data) -> Transcript:
     return Transcript(
         text=data.get("text") or "\n".join(s["text"] for s in segments),
         segments=segments, words=words, timestamp_method=method,
+        native_language=data.get("native_language"), duration=data.get("native_duration"),
         approximate=bool(data.get("approximate")) or method in ("chunk_based", "approximate"),
         skipped_ranges=gaps,
     )

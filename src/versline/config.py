@@ -13,6 +13,11 @@ from versline.userconfig import user_env_path
 ENV_FILE_ENV_VAR = "VERSLINE_ENV_FILE"
 
 class TranscriptionSettings(BaseSettings):
+    tinyasr_home: Path = Path("~/Apps/tinyasr")
+    tinyasr_model: Optional[str] = None  # override the pack chosen for the first language
+    tinyasr_languages: Optional[str] = None
+    tinyasr_threads: int = Field(default=min(4, os.cpu_count() or 1), ge=1, le=64)
+    tinyasr_beam: int = Field(default=4, ge=1, le=64)
     timestamp_model: str = Field(
         default="gpt-4o-mini-transcribe",
         description="Cheap/fast model for timestamp chunk transcription (must support audio input)",

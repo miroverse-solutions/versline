@@ -55,6 +55,32 @@ Plus the common LLM and prompt-note options.
 
 Speech-to-text models (names containing `whisper`, `scribe` or `transcribe`, or an `--api-endpoint` ending in `/audio/transcriptions`) are sent to the `/audio/transcriptions` endpoint instead of `chat/completions`. They return plain text: the prompt, `--note` and speaker labels do not apply.
 
+### TinyASR
+
+For local [TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) install FFmpeg and build C API v10. Example for Linux
+
+```sh
+git clone https://github.com/dkaraush/tinyasr.git ~/Apps/tinyasr
+cd ~/Apps/tinyasr
+cargo build --release --features c-api
+```
+
+Skip the build if already installed. Use `--tinyasr-home /path/to/tinyasr` for a different checkout. On first use, Versline links `target/release/libtinyasr.a` into a shared library with `cc` and unpacks model files in the user cache. The original installation stays intact.
+
+```sh
+versline transcribe lecture.mp3 --model tinyasr
+versline transcribe lesson.mp3 --model tinyasr --languages fa,ar
+versline transcribe interview.mp4 --model tinyasr --languages fa,en
+versline transcribe session.mp3 --model tinyasr --languages fa,ar,en
+versline transcribe talk.mp3 --timestamp-model tinyasr --languages fa,en --reuse-transcript --force
+```
+
+- `--model tinyasr` processes local recordings without an API key. It writes Markdown and JSON together, e.g. `-o result.md` produces `result.md` and `result.json`. Each entry in `words` has `word`, `language`, `start` and `end` in seconds from the start of the recording.
+- Persian (`fa`) is the default. With multiple candidate languages, TinyLID selects a language per phrase and `native_language` is `mul`. Short insertions, accented speech, rapid switches and overlapping voices can be misclassified.
+- The default checkout provides `models/fa.tzf.gz`, `ar.tzf.gz`, `en-fa.tzf.gz` (English), `silero_vad.onnx.gz` and, for mixed speech, `tinylid.bin.gz`. Uncompressed files also work. Override the first language pack with `--tinyasr-model` (filename under `models/` or absolute path).
+- `--timestamp-model tinyasr` keeps the main transcript and the native TinyASR words separately. The primary model may upload audio. The last example reuses a complete cached main transcript. For topic indexing, add `--audio-index --index-model NAME` to select a separate text model.
+- See `VERSLINE_TRANSCRIPTION_TINYASR_*` in `.env.example` for persistent settings. Use a new output path or `--force` when switching languages or models. Interrupted TinyASR files restart from the beginning.
+
 ## `audio-index`
 
 ```sh

@@ -177,10 +177,21 @@ def get_or_transcribe(
 ) -> tuple[str, Transcript]:
     """(key, transcript) for an audio file: the cached one, or a fresh timestamped transcription that is then cached."""
     from versline.config import settings
-    from versline.services import media
+    from versline.services import media, tinyasr
     from versline.services.channel_archive.steps import clean_transcript
 
     key = key or file_key(audio)
+    if tinyasr.is_model(settings.llm.model) or tinyasr.is_model(settings.transcription.timestamp_model):
+        # The native cache distinguishes languages and model versions. Never substitute estimated times.
+        progress("Transcribing with TinyASR…")
+        data = transcriber.process_file(str(audio), chunk_length=chunk_size, overlap=overlap, force=force,
+                                        skip_blocked=skip_blocked, timestamped=True, native_timestamps_only=True)
+        transcript = Transcript(text=data["text"], segments=data["segments"], words=data["words"],
+                                duration=data["native_duration"], native_language=data["native_language"],
+                                model=settings.llm.model, timestamp_method=data["timestamp_method"],
+                                skipped_ranges=transcriber.skipped_ranges, source=Path(audio).name, created=time.time())
+        save(key, transcript)
+        return key, transcript
     if not force:
         cached = load(key)
         if cached is not None:

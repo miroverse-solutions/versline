@@ -14,7 +14,7 @@ from versline.commands._batch import (
 from versline.commands._common import INTERSPERSED
 from versline.config import settings
 from versline.core.prompts import resolve_user_note
-from versline.services import transcript_cache
+from versline.services import transcript_cache, tinyasr
 from versline.services.audio_index import atomic_write, generate_index, index_path, render
 from versline.services.channel_archive.llm import TextLLM
 from versline.services.pricing import print_cost_report
@@ -29,7 +29,10 @@ def align_audio(source, transcriber, *, text=None, skipped=None, timestamp_model
                 allow_approximate=False, force=False, progress=logger.info):
     """Reuse native timing for the same audio and text, retrying estimated cache entries when needed."""
     key = transcript_cache.file_key(source)
-    cached = None if force else transcript_cache.load(key)
+    local = tinyasr.is_model(settings.llm.model)
+    local_timing = local or tinyasr.is_model(timestamp_model or settings.transcription.timestamp_model)
+    # TinyASR has its own cache keyed by languages, model files and audio bytes.
+    cached = None if force or local_timing else transcript_cache.load(key)
     if cached and (text is None or cached.text == text):
         if (not cached.approximate and cached.timestamp_method != "chunk_based") or allow_approximate:
             progress("Using saved transcript and timestamps")
@@ -53,14 +56,15 @@ def align_audio(source, transcriber, *, text=None, skipped=None, timestamp_model
     transcript.duration = data.get("native_duration")
     transcript.native_language = data.get("native_language")
     transcript.skipped_ranges = skipped or []
-    transcript_cache.save(key, transcript)
+    if not local_timing:
+        transcript_cache.save(key, transcript)
     return transcript
 
 
 def write_index(transcript, target, tracker, *, note=None, prompt_file=None, model=None, force=False,
                 allow_approximate=False, progress=logger.info, notices=None):
     model = model or settings.llm.model
-    if any(key in model.lower().split("/")[-1] for key in AudioTranscriber._STT_MODEL_KEYS):
+    if tinyasr.is_model(model) or any(key in model.lower().split("/")[-1] for key in AudioTranscriber._STT_MODEL_KEYS):
         raise ValueError("Choose a text model for indexing (--index-model on transcribe, --model on audio-index).")
     if transcript.approximate and allow_approximate and notices is not None:
         notices.append({"kind": "approximate", "output": str(target), "message": "Audio index timestamps are approximate."})
