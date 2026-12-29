@@ -199,7 +199,8 @@ def generate(prompt: str, tracker=None, *, kind="text", attachment=None, model=N
                     shutil.copyfile(source, root / media)
                 job = Job(exe, root, selected, media, validate is not None)
                 task = prompt if not attempt else prompt + "\nReturn valid JSON matching the requested structure."
-                (root / "task.md").write_text(task, encoding="utf-8")
+                # Keep LF even when the prompt includes CRLF from a Windows document.
+                (root / "task.md").write_bytes(task.replace("\r\n", "\n").encode("utf-8"))
                 argv = [exe, *ADAPTERS[name].command(job)]
                 code, out, err = _run(argv, root, llm.harness_timeout)
                 if hasattr(tracker, "harnesses"):

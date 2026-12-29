@@ -80,6 +80,11 @@ def test_document_job(agent, name, flag):
     assert summary["harnesses"] == [name + "/vendor/model"]
 
 
+def test_task_newlines(agent):
+    harnesses.generate("Translate:\nاصل متن\r\n\r\nبند دوم\r\n")
+    assert agent[0][2]["task.md"] == "Translate:\nاصل متن\n\nبند دوم\n".encode("utf-8")
+
+
 def test_mixed_media_routes(agent):
     settings.llm.select_model("custom")
     settings.llm.select("audio", "antigravity")

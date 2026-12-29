@@ -145,17 +145,17 @@ def offline(tmp_path, monkeypatch):
 def test_cli_timed_files_batch_and_skip(tmp_path, offline):
     directory = tmp_path / "data"
     directory.mkdir()
-    (directory / "a.txt").write_text("17:12 " + TALK)
-    (directory / "b.json").write_text(json.dumps(DATA))
-    (directory / "old_audio_index.md").write_text("ignored")
+    (directory / "a.txt").write_text("17:12 " + TALK, encoding="utf-8")
+    (directory / "b.json").write_text(json.dumps(DATA), encoding="utf-8")
+    (directory / "old_audio_index.md").write_text("ignored", encoding="utf-8")
     prompt = tmp_path / "custom.md"
-    prompt.write_text("راهنمای خاص")
+    prompt.write_text("راهنمای خاص", encoding="utf-8")
     args = [str(directory), "--format", "txt", "--note", "تعریف‌ها", "--prompt-file", str(prompt)]
     runner = CliRunner()
     result = runner.invoke(command.app, args)
     assert result.exit_code == 0, (result.output, result.exception)
     for stem in ("a", "b"):
-        assert (directory / f"{stem}_audio_index.txt").read_text() == "17:12 " + TITLE + ".\n"
+        assert (directory / f"{stem}_audio_index.txt").read_text(encoding="utf-8") == "17:12 " + TITLE + ".\n"
     assert "تعریف‌ها" in offline.generate.call_args.args[0]
     assert "راهنمای خاص" in offline.generate.call_args.args[0]
     assert runner.invoke(command.app, args).exit_code == 0
@@ -175,13 +175,13 @@ def test_transcribe_and_reuse(tmp_path, offline, timestamped):
     runner = CliRunner()
     result = runner.invoke(transcribe.app, args)
     assert result.exit_code == 0, (result.output, result.exception)
-    assert output.read_text() == TALK
+    assert output.read_text(encoding="utf-8") == TALK
     if timestamped:
-        assert json.loads(output.with_suffix(".json").read_text())["segments"] == DATA["segments"]
+        assert json.loads(output.with_suffix(".json").read_text(encoding="utf-8"))["segments"] == DATA["segments"]
     assert command.TextLLM.call_args.kwargs["model"] == "custom"
     assert "مفهوم" in offline.generate.call_args.args[0]
     target = tmp_path / "name_audio_index.md"
-    assert target.read_text().startswith("17:12")
+    assert target.read_text(encoding="utf-8").startswith("17:12")
     target.unlink()
     assert runner.invoke(transcribe.app, args).exit_code == 0
     assert target.exists()
@@ -199,7 +199,7 @@ def test_timestamp_failure_preserves_transcription(tmp_path, offline):
     AudioTranscriber.timestamp_text.side_effect = RuntimeError("no timing")
     args = [str(source), "-o", str(output), "--audio-index"]
     assert CliRunner().invoke(transcribe.app, args).exit_code == 1
-    assert output.read_text() == TALK
+    assert output.read_text(encoding="utf-8") == TALK
     assert not (tmp_path / "a_audio_index.md").exists()
     offline.generate.assert_not_called()
 
@@ -254,7 +254,7 @@ def test_transcribe_recovers_after_timestamp_failure(tmp_path, offline):
     runner = CliRunner()
     assert runner.invoke(transcribe.app, args).exit_code == 1
     assert not target.exists()
-    assert target.with_suffix(".md").read_text() == TALK
+    assert target.with_suffix(".md").read_text(encoding="utf-8") == TALK
     assert runner.invoke(transcribe.app, args).exit_code == 0
     AudioTranscriber.process_file.assert_called_once()
     assert target.exists()
@@ -263,10 +263,10 @@ def test_transcribe_recovers_after_timestamp_failure(tmp_path, offline):
 
 def test_invalid_answer_does_not_replace_existing_index(tmp_path, offline):
     source = tmp_path / "input.json"
-    source.write_text(json.dumps(DATA))
+    source.write_text(json.dumps(DATA), encoding="utf-8")
     target = tmp_path / "existing.txt"
-    target.write_text("edited index")
+    target.write_text("edited index", encoding="utf-8")
     offline.generate.side_effect = ["invalid", "invalid"]
     result = CliRunner().invoke(command.app, [str(source), "-o", str(target), "--force"])
     assert result.exit_code == 1
-    assert target.read_text() == "edited index"
+    assert target.read_text(encoding="utf-8") == "edited index"
